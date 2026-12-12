@@ -79,3 +79,5 @@ Tests find buttons by `key`, so every `Button` has a stable one.
 ## Releases
 
 Commits on `main` follow Conventional Commits. release-please keeps a release pull request open. Merging it tags `vX.Y.Z`, writes `CHANGELOG.md`, and sets the version in both `.claude-plugin/plugin.json` and `hooks/version.ts`. People who installed the mod get it with `claude plugin update side-quest`.
+
+release-please opens that pull request with a fine-grained personal access token, kept in the repository's `RELEASE_PLEASE_TOKEN` secret, so the pull request runs CI like any other. The token reaches this repository only, with read and write access to Contents, Pull requests and Issues. When it expires, release-please fails until a new one replaces it.
