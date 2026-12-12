@@ -2,9 +2,12 @@ name: PR title
 
 # Pull requests are squash-merged, so the title becomes the commit on main,
 # and release-please reads it: it has to follow Conventional Commits.
-# pull_request_target runs no code from the pull request: it reads its title.
+# pull_request gives pull requests from forks a read-only token, all a title
+# check needs. GitHub blocks pull_request_target in public repositories by
+# default. The workflow file comes from the pull request, so a contributor
+# could skip the check: still read the title when merging.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
