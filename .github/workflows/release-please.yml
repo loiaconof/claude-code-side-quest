@@ -1,0 +1,22 @@
+name: release-please
+
+# Keeps a release pull request open on main. Merging it tags vX.Y.Z, writes
+# CHANGELOG.md and sets the version in .claude-plugin/plugin.json and
+# hooks/version.ts (see release-please-config.json).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

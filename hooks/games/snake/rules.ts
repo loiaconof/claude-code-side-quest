@@ -1,0 +1,218 @@
+// Snake: the rules of the game, kept apart from the drawing so tests can
+// drive them directly. Every function here is pure: it takes a game and
+// returns a new one.
+
+export type Direction = 'up' | 'down' | 'left' | 'right'
+
+export type Cell = { readonly x: number; readonly y: number }
+
+/**
+ * `ready`: drawn, waiting for the first arrow key. `won`: the snake filled the
+ * board and there is no room left for food.
+ */
+export type SnakeStatus = 'ready' | 'playing' | 'paused' | 'over' | 'won'
+
+export type SnakeGame = {
+  /** Board size, in cells. */
+  readonly width: number
+  readonly height: number
+  /** The snake's cells, head first. */
+  readonly body: readonly Cell[]
+  /** The direction of the last step. */
+  readonly heading: Direction
+  /** Turns asked for and not taken yet, oldest first, at most two. */
+  readonly turns: readonly Direction[]
+  /** Where the food is; absent once the board is full. */
+  readonly food: Cell | undefined
+  /** Food eaten in this game. */
+  readonly score: number
+  readonly status: SnakeStatus
+}
+
+/** What a board cell shows. */
+export type CellKind = 'empty' | 'head' | 'body' | 'food'
+
+/** A number in [0, 1), as `Math.random` returns. */
+export type Random = () => number
+
+const MIN_WIDTH = 8
+const MAX_WIDTH = 24
+const MIN_HEIGHT = 5
+const MAX_HEIGHT = 16
+/** Rows the pane spends around the board: score, two of frame, status, a gap, Menu. */
+const ROWS_AROUND = 6
+/** Columns the frame takes: one on each side. */
+const FRAME_COLUMNS = 2
+/** Each cell is two columns wide, so it looks square in a terminal. */
+export const CELL_COLUMNS = 2
+
+const SLOWEST_STEP_MS = 150
+const FASTEST_STEP_MS = 75
+const SPEED_UP_PER_FOOD_MS = 5
+
+/** What one food is worth on the cabinet's score display. */
+export const POINTS_PER_FOOD = 10
+
+/** The points a game's score (food eaten) shows as. */
+export function points(score: number) {
+  return score * POINTS_PER_FOOD
+}
+
+const OPPOSITE: Record<Direction, Direction> = {
+  up: 'down',
+  down: 'up',
+  left: 'right',
+  right: 'left',
+}
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value))
+
+/** The board that fits a pane body of `columns` by `rows` cells. */
+export function boardSize(columns: number, rows: number) {
+  return {
+    width: clamp(Math.floor((columns - FRAME_COLUMNS) / CELL_COLUMNS), MIN_WIDTH, MAX_WIDTH),
+    height: clamp(rows - ROWS_AROUND, MIN_HEIGHT, MAX_HEIGHT),
+  }
+}
+
+/** How long one step takes: faster as the score grows. */
+export function stepInterval(score: number) {
+  return Math.max(FASTEST_STEP_MS, SLOWEST_STEP_MS - score * SPEED_UP_PER_FOOD_MS)
+}
+
+/** A snake three cells long in the middle of the board, heading right. */
+export function newGame(width: number, height: number, random: Random): SnakeGame {
+  const y = Math.floor(height / 2)
+  const x = Math.floor(width / 2)
+  const body = [
+    { x, y },
+    { x: x - 1, y },
+    { x: x - 2, y },
+  ]
+
+  return {
+    width,
+    height,
+    body,
+    heading: 'right',
+    turns: [],
+    food: placeFood(width, height, body, random),
+    score: 0,
+    status: 'ready',
+  }
+}
+
+/**
+ * Queues a turn. A turn back into the snake's own neck, or one the queue
+ * already ends with, is ignored.
+ */
+export function turn(game: SnakeGame, direction: Direction): SnakeGame {
+  const last = game.turns[game.turns.length - 1] ?? game.heading
+  if (game.turns.length >= 2 || direction === last || direction === OPPOSITE[last]) {
+    return game
+  }
+
+  return { ...game, turns: [...game.turns, direction] }
+}
+
+/** An arrow key: starts or resumes the game, then turns. */
+export function steer(game: SnakeGame, direction: Direction): SnakeGame {
+  if (game.status === 'over' || game.status === 'won') return game
+
+  return { ...turn(game, direction), status: 'playing' }
+}
+
+/** Pauses a running game, resumes a paused one; any other game is left alone. */
+export function togglePause(game: SnakeGame): SnakeGame {
+  if (game.status === 'playing') return { ...game, status: 'paused' }
+  if (game.status === 'paused') return { ...game, status: 'playing' }
+
+  return game
+}
+
+/** Pauses a running game; any other game is left alone. */
+export function pause(game: SnakeGame): SnakeGame {
+  return game.status === 'playing' ? { ...game, status: 'paused' } : game
+}
+
+/** Moves the snake one cell: it eats, grows, or crashes. */
+export function step(game: SnakeGame, random: Random): SnakeGame {
+  if (game.status !== 'playing') return game
+
+  const [next, ...turns] = game.turns
+  const heading = next ?? game.heading
+  const head = move(game.body[0]!, heading)
+  const eats = game.food !== undefined && isSame(head, game.food)
+  // The tail moves out of the way in this same step, unless the snake grows.
+  const kept = eats ? game.body : game.body.slice(0, -1)
+  const isOffBoard = head.x < 0 || head.y < 0 || head.x >= game.width || head.y >= game.height
+
+  if (isOffBoard || kept.some(cell => isSame(cell, head))) {
+    return { ...game, heading, turns, status: 'over' }
+  }
+
+  const body = [head, ...kept]
+  if (!eats) return { ...game, body, heading, turns }
+
+  const food = placeFood(game.width, game.height, body, random)
+
+  return {
+    ...game,
+    body,
+    heading,
+    turns,
+    food,
+    score: game.score + 1,
+    status: food ? 'playing' : 'won',
+  }
+}
+
+/** The board as rows of cells, top row first. */
+export function cells(game: SnakeGame): CellKind[][] {
+  const rows: CellKind[][] = Array.from({ length: game.height }, () =>
+    Array.from({ length: game.width }, (): CellKind => 'empty'),
+  )
+  if (game.food) rows[game.food.y]![game.food.x] = 'food'
+  game.body.forEach((cell, index) => {
+    const row = rows[cell.y]
+    if (row) row[cell.x] = index === 0 ? 'head' : 'body'
+  })
+
+  return rows
+}
+
+function move(cell: Cell, direction: Direction): Cell {
+  switch (direction) {
+    case 'up':
+      return { x: cell.x, y: cell.y - 1 }
+    case 'down':
+      return { x: cell.x, y: cell.y + 1 }
+    case 'left':
+      return { x: cell.x - 1, y: cell.y }
+    case 'right':
+      return { x: cell.x + 1, y: cell.y }
+  }
+}
+
+function isSame(a: Cell, b: Cell) {
+  return a.x === b.x && a.y === b.y
+}
+
+/** A free cell picked at random, or undefined when the board is full. */
+function placeFood(
+  width: number,
+  height: number,
+  body: readonly Cell[],
+  random: Random,
+): Cell | undefined {
+  const taken = new Set(body.map(cell => `${cell.x},${cell.y}`))
+  const free: Cell[] = []
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!taken.has(`${x},${y}`)) free.push({ x, y })
+    }
+  }
+
+  return free[Math.floor(random() * free.length)]
+}

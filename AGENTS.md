@@ -1,0 +1,33 @@
+# Side Quest
+
+A Claude Code mod that hosts arcade games in a pane beside the chat, playable while Claude works. How it is built: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Rules
+
+- Everything in this repo is written in English: code, comments, UI text, tests, docs.
+- Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`). release-please builds each version and the changelog from them.
+- Never change by hand the `version` in `.claude-plugin/plugin.json`, `VERSION` in `hooks/version.ts` or `CHANGELOG.md`: release-please does.
+
+## Running and checking
+
+- Run: `claude --plugin-dir .` from this folder. Saving a file reloads the mod.
+- `claude plugin validate . --profile directory` checks the manifests, hooks and types, and what the plugin directory requires.
+- `claude plugin test .` runs `tests/*.test.ts(x)`.
+- The editor and `tsc -p .` find the `claude-code` types only after the first `--plugin-dir` load, which writes `.claude-plugin/types/` (git-ignored).
+
+## Conventions
+
+- `hooks/register.tsx`: the `/side-quest` command (`immediate`, so it runs mid-turn; `/side-quest report` prints details for a bug report), the `ui.message` hook the game boards post to, and the `Pane` render hook.
+- `hooks/games/index.ts`: the game registry. Each game is a folder, `hooks/games/<game>/`, with a `manifest.ts` holding its id (the folder's name), title, blurb and `isReady` (the `GameManifest` type in `hooks/games/types.ts`). The registry imports each manifest by hand: the hooks module cannot list folders.
+- Every value kept in `$.state` is declared in `types/index.d.ts`. Bump an atom's `shape` tag when its value changes meaning.
+- Give every `Button` a stable `key`. Tests find and press buttons by key and run on both `terminal` and `desktop`.
+- A game that needs its own clock and keys draws its board in a `Client` surface module (like `hooks/games/snake/board.tsx`), with the rules as pure functions in a file of their own (`hooks/games/snake/rules.ts`). The board reaches the hooks module only by `surface.post`, heard as `ui.message`.
+- On the terminal a `Client` in a docked pane hears keys only after a click on it. So the pane passes the game's keys on: a `ui.key` hook that names its keys keeps them in an atom, and the board takes them from its props (`hooks/games/snake/keys.ts`).
+- Only the terminal and desktop draw a `Client`; other surfaces get a short note instead.
+- The look is an arcade cabinet's, shared through `hooks/arcade.ts`: the palette, bezels, spaced capitals, five-digit scores. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`; never rely on theme colors or `dimColor`, which can be dark on dark. Color a `Button` through a `Text` child. A blinking text swaps its color, never its words.
+
+## Status
+
+- Games: Snake. Two empty slots left.
+- Public on GitHub as `loiaconof/claude-code-side-quest`, MIT licensed. Releases come from release-please's pull requests.
+- What 1.0.0 still needs is in the `v1.0.0` milestone.

@@ -1,0 +1,14 @@
+{
+  "name": "side-quest",
+  "version": "0.1.0",
+  "description": "Games in a pane beside the chat, to pass the time while Claude works.",
+  "author": {
+    "name": "loiaconof",
+    "url": "https://github.com/loiaconof"
+  },
+  "homepage": "https://github.com/loiaconof/claude-code-side-quest",
+  "repository": "https://github.com/loiaconof/claude-code-side-quest",
+  "license": "MIT",
+  "keywords": ["games", "arcade", "snake", "pane", "claude-code"],
+  "types": "./types/index.d.ts"
+}

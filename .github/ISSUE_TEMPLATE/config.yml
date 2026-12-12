@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/loiaconof/claude-code-side-quest/security/advisories/new
+    about: Report a vulnerability privately, through GitHub's advisory flow.
+  - name: Questions and high scores
+    url: https://github.com/loiaconof/claude-code-side-quest/discussions
+    about: Ask a question, share a high score or talk about games.

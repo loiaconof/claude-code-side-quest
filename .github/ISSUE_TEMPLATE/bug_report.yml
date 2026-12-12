@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in Side Quest does not work as it should.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. First run `/side-quest report` in Claude Code and copy what it prints.
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of /side-quest report
+      description: The versions, the system and the pane's size. It holds no paths or names.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the pane with /side-quest
+        2. Pick Snake
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Terminal app or surface
+      description: For example iTerm2, Ghostty, Terminal.app, the desktop app or VS Code.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Optional. Check that it shows nothing private.

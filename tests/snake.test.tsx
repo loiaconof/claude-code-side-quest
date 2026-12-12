@@ -1,0 +1,345 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import {
+  boardSize,
+  cells,
+  newGame,
+  points,
+  steer,
+  step,
+  stepInterval,
+  togglePause,
+  turn,
+} from '../hooks/games/snake/rules'
+import type { SnakeGame } from '../hooks/games/snake/rules'
+import { heard, KEPT_KEYS, newestSeq, unseen } from '../hooks/games/snake/keys'
+
+/** A "random" source that always gives the same number. */
+const always = (value: number) => () => value
+
+/** A 10 by 7 board: the snake at (5,3) (4,3) (3,3) heading right, food at (0,0). */
+const game = (changes: Partial<SnakeGame> = {}): SnakeGame => ({
+  ...newGame(10, 7, always(0)),
+  ...changes,
+})
+
+describe('the rules', () => {
+  test('a new game: three cells heading right, food off the snake', () => {
+    const fresh = game()
+
+    expect(fresh.body).toEqual([
+      { x: 5, y: 3 },
+      { x: 4, y: 3 },
+      { x: 3, y: 3 },
+    ])
+    expect(fresh.heading).toBe('right')
+    expect(fresh.food).toEqual({ x: 0, y: 0 })
+    expect(fresh.status).toBe('ready')
+  })
+
+  test('the first arrow starts the game, and a step moves one cell', () => {
+    const moved = step(steer(game(), 'right'), always(0))
+
+    expect(moved.status).toBe('playing')
+    expect(moved.body).toEqual([
+      { x: 6, y: 3 },
+      { x: 5, y: 3 },
+      { x: 4, y: 3 },
+    ])
+  })
+
+  test('nothing moves until the game starts, nor while paused', () => {
+    expect(step(game(), always(0))).toEqual(game())
+
+    const paused = togglePause(steer(game(), 'right'))
+    expect(paused.status).toBe('paused')
+    expect(step(paused, always(0))).toEqual(paused)
+  })
+
+  test('a turn back into the neck is ignored', () => {
+    const playing = game({ status: 'playing' })
+
+    expect(turn(playing, 'left')).toBe(playing)
+  })
+
+  test('two quick turns are both taken, one a step', () => {
+    let playing = steer(steer(game(), 'up'), 'left')
+    playing = step(playing, always(0))
+    expect(playing.body[0]).toEqual({ x: 5, y: 2 })
+
+    playing = step(playing, always(0))
+    expect(playing.body[0]).toEqual({ x: 4, y: 2 })
+    expect(playing.heading).toBe('left')
+  })
+
+  test('eating grows the snake, scores, and puts food elsewhere', () => {
+    const fed = step(game({ food: { x: 6, y: 3 }, status: 'playing' }), always(0))
+
+    expect(fed.body).toHaveLength(4)
+    expect(fed.score).toBe(1)
+    expect(fed.food).toEqual({ x: 0, y: 0 })
+  })
+
+  test('the wall ends the game', () => {
+    const atWall = game({
+      body: [
+        { x: 9, y: 3 },
+        { x: 8, y: 3 },
+        { x: 7, y: 3 },
+      ],
+      status: 'playing',
+    })
+
+    expect(step(atWall, always(0)).status).toBe('over')
+  })
+
+  test('biting the body ends the game', () => {
+    const curled = game({
+      body: [
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+        { x: 3, y: 3 },
+        { x: 2, y: 3 },
+        { x: 1, y: 3 },
+      ],
+      heading: 'left',
+      turns: ['down'],
+      status: 'playing',
+    })
+
+    expect(step(curled, always(0)).status).toBe('over')
+  })
+
+  test('the cell the tail leaves is free to enter', () => {
+    const square = game({
+      body: [
+        { x: 1, y: 1 },
+        { x: 2, y: 1 },
+        { x: 2, y: 2 },
+        { x: 1, y: 2 },
+      ],
+      heading: 'left',
+      turns: ['down'],
+      status: 'playing',
+    })
+
+    const moved = step(square, always(0))
+    expect(moved.status).toBe('playing')
+    expect(moved.body[0]).toEqual({ x: 1, y: 2 })
+  })
+
+  test('filling the board wins', () => {
+    const almost = game({
+      width: 2,
+      height: 1,
+      body: [{ x: 0, y: 0 }],
+      food: { x: 1, y: 0 },
+      status: 'playing',
+    })
+
+    const full = step(almost, always(0))
+    expect(full.status).toBe('won')
+    expect(full.food).toBeUndefined()
+  })
+
+  test('the board fits the pane, within bounds', () => {
+    expect(boardSize(40, 20)).toEqual({ width: 19, height: 14 })
+    expect(boardSize(10, 5)).toEqual({ width: 8, height: 5 })
+    expect(boardSize(200, 100)).toEqual({ width: 24, height: 16 })
+  })
+
+  test('each food is worth 10 points on the display', () => {
+    expect(points(0)).toBe(0)
+    expect(points(12)).toBe(120)
+  })
+
+  test('the snake speeds up as it eats, to a limit', () => {
+    expect(stepInterval(0)).toBe(150)
+    expect(stepInterval(5)).toBe(125)
+    expect(stepInterval(100)).toBe(75)
+  })
+
+  test('cells show the head, the body and the food', () => {
+    const rows = cells(game())
+
+    expect(rows).toHaveLength(7)
+    expect(rows[0]![0]).toBe('food')
+    expect(rows[3]!.slice(3, 6)).toEqual(['body', 'body', 'head'])
+  })
+})
+
+// The keys the pane passes on (keys.ts). The `ui.key` hook itself is not
+// raised by the test kit: a live terminal session checks that path.
+describe('the keys the pane passes on', () => {
+  test('each key is numbered one past the newest', () => {
+    const keys = heard(heard([], 'right'), 'p')
+
+    expect(keys).toEqual([
+      { seq: 1, key: 'right' },
+      { seq: 2, key: 'p' },
+    ])
+    expect(newestSeq(keys)).toBe(2)
+    expect(newestSeq([])).toBe(0)
+  })
+
+  test('only the newest are kept, still numbered on', () => {
+    let keys = heard([], 'up')
+    for (let i = 0; i < KEPT_KEYS + 3; i++) keys = heard(keys, 'left')
+
+    expect(keys).toHaveLength(KEPT_KEYS)
+    expect(newestSeq(keys)).toBe(KEPT_KEYS + 4)
+  })
+
+  test('the board takes the keys newer than the last it took', () => {
+    const keys = heard(heard(heard([], 'up'), 'left'), 'down')
+
+    expect(unseen(keys, 1).map(one => one.key)).toEqual(['left', 'down'])
+    expect(unseen(keys, newestSeq(keys))).toEqual([])
+  })
+})
+
+const PANE = {
+  plugin: 'side-quest',
+  component: 'Pane',
+  requestId: 'side-quest',
+  props: {
+    title: 'Side Quest',
+    isFocused: true,
+    bodyColumns: 40,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 20 },
+    view: {},
+  },
+} as const
+
+const SURFACES = ['terminal', 'desktop'] as const
+const BOARD = 'snake:board'
+
+type Drawing = {
+  find: (query: object) => Promise<{ text: string } | undefined>
+  press: (target: { key: string }) => Promise<unknown>
+  unmount: () => Promise<void>
+}
+
+/** The board's text matching `text`, or undefined. */
+const onBoard = (ui: Drawing, text: RegExp) => ui.find({ type: 'Text', text, in: BOARD })
+
+/**
+ * Back to the menu, then unmount: the screen is session state, so the next
+ * surface of the same test starts from the menu again.
+ */
+const leave = async (ui: Drawing) => {
+  await ui.press({ key: 'back' })
+  await ui.unmount()
+}
+
+describe('the pane', () => {
+  test('picking Snake draws the board', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+
+      expect(await onBoard(ui, /1UP 00000/)).toBeDefined()
+      expect(await onBoard(ui, /TO START/)).toBeDefined()
+      expect(await ui.find({ key: 'back' })).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('an arrow starts the snake, and the wall ends the game', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+
+      await ui.key({ key: 'right', in: BOARD })
+      expect(await onBoard(ui, /P PAUSE/)).toBeDefined()
+
+      await ui.advance(10_000)
+      expect(await onBoard(ui, /TO CONTINUE/)).toBeDefined()
+
+      await ui.key({ key: 'n', in: BOARD })
+      expect(await onBoard(ui, /TO START/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('p pauses, and a paused snake stays put', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+
+      await ui.key({ key: 'right', in: BOARD })
+      await ui.key({ key: 'p', in: BOARD })
+      await ui.advance(10_000)
+      expect(await onBoard(ui, /TO RESUME/)).toBeDefined()
+
+      await ui.key({ key: 'p', in: BOARD })
+      expect(await onBoard(ui, /P PAUSE/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('the pane losing the keyboard pauses the game', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'right', in: BOARD })
+
+      await ui.redraw({ ...PANE.props, isFocused: false })
+      await ui.advance(10_000)
+      expect(await onBoard(ui, /TO RESUME/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('the window losing focus pauses the game', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'right', in: BOARD })
+
+      await ui.setWindowFocused(false)
+      await ui.advance(10_000)
+      expect(await onBoard(ui, /TO RESUME/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test("a finished game's score becomes the best", async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+
+      await ui.post({ type: 'score', score: 7 }, { in: BOARD })
+      expect(await onBoard(ui, /HI 00070/)).toBeDefined()
+
+      // A lower score leaves the best as it is.
+      await ui.post({ type: 'score', score: 3 }, { in: BOARD })
+      expect(await onBoard(ui, /HI 00070/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('m on the board, or the Menu button, goes back to the menu', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'm', in: BOARD })
+      expect(await ui.find({ type: 'Text', text: /SELECT GAME/ })).toBeDefined()
+
+      await ui.press({ key: 'game:snake' })
+      await ui.press({ key: 'back' })
+      expect(await ui.find({ type: 'Text', text: /SELECT GAME/ })).toBeDefined()
+      await ui.unmount()
+    }
+  })
+
+  test('where no board can be drawn, Snake says where it plays', async $ => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+    await ui.press({ key: 'game:snake' })
+
+    expect(await ui.find({ type: 'Text', text: /PLAYS IN THE TERMINAL/ })).toBeDefined()
+    await ui.unmount()
+  })
+})

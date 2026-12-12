@@ -1,0 +1,42 @@
+name: Game idea
+description: Propose a game for the cabinet.
+title: "game: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Side Quest's games are short, fit a small pane and are fine to interrupt when Claude needs you.
+        Original games and classic genres are welcome. A copy of a specific existing game (its name, characters, art or levels) is not.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+    validations:
+      required: true
+  - type: textarea
+    id: how-it-plays
+    attributes:
+      label: How it plays
+      description: The goal, the moves, how a game ends.
+    validations:
+      required: true
+  - type: dropdown
+    id: pace
+    attributes:
+      label: Pace
+      options:
+        - Turn-based (plays on every surface)
+        - Real-time (terminal and desktop app)
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it fits a side pane
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: I would like to build it myself

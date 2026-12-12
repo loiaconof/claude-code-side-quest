@@ -1,0 +1,9 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # "ci: bump …" passes the pull request title check.
+    commit-message:
+      prefix: ci

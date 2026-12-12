@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "side-quest",
+  "owner": {
+    "name": "loiaconof",
+    "url": "https://github.com/loiaconof"
+  },
+  "metadata": {
+    "description": "Arcade games in a pane beside the chat, to play while Claude works."
+  },
+  "plugins": [
+    {
+      "name": "side-quest",
+      "source": "./",
+      "description": "Arcade games in a pane beside the chat: Snake today, more to come. Playable while Claude works, and paused when you go back to the prompt.",
+      "category": "entertainment",
+      "tags": ["games", "arcade", "snake", "pane", "fun"]
+    }
+  ]
+}

@@ -1,0 +1,279 @@
+// The Snake board: a `Client` surface module. It runs on the drawing thread
+// with its own state, clock and keys, so the snake moves and turns without a
+// round trip through the hooks module. It reaches the hooks module only by
+// `surface.post` (see SnakeMessage).
+//
+// Keys reach it two ways. Its own `onKey`, once it holds the focus (a click,
+// or on the desktop `$.ui.focus`). And `keys` in its props: on the terminal a
+// docked pane hears keys before its `Client` does, so the hooks module passes
+// Snake's keys on (see keys.ts).
+//
+// It is drawn as an arcade cabinet's screen: scores on top, a neon bezel,
+// a playfield with scanlines, and a blinking line under it.
+
+import type { ClientModule, ClientSurface } from 'claude-code'
+
+import type { SnakeKeys } from '../../../types'
+import { ARCADE, BLINK_MS, bezel, center, marquee, scoreText } from '../../arcade'
+import { newestSeq, unseen } from './keys'
+import {
+  boardSize,
+  cells,
+  CELL_COLUMNS,
+  newGame,
+  pause,
+  points,
+  steer,
+  step,
+  stepInterval,
+  togglePause,
+} from './rules'
+import type { CellKind, Direction, SnakeGame, SnakeStatus } from './rules'
+
+/** What the pane hands the board. */
+export type BoardProps = {
+  /** The best score of this session (food eaten), kept by the hooks module. */
+  best: number
+  /** Whether the pane holds the keyboard. */
+  isPaneFocused: boolean
+  /** The pane body's size, which the board is fitted to. */
+  columns: number
+  rows: number
+  /** The newest keys the pane heard for the board; it takes those it has not seen. */
+  keys: SnakeKeys
+}
+
+/** What the board posts to the hooks module. */
+export type SnakeMessage = { type: 'menu' } | { type: 'score'; score: number }
+
+type Local = {
+  game: SnakeGame
+  /** `isPaneFocused` as last seen, to notice the pane losing the keyboard. */
+  isPaneFocused: boolean
+  /** The blinking line's phase: lit, or barely. */
+  isLit: boolean
+  /** The `seq` of the newest pane key taken. */
+  keySeq: number
+}
+
+/** How often the frame clock ticks; a step takes a few ticks. */
+const TICK_MS = 25
+
+const DIRECTION_KEYS: Readonly<Record<string, Direction>> = {
+  up: 'up',
+  down: 'down',
+  left: 'left',
+  right: 'right',
+  w: 'up',
+  s: 'down',
+  a: 'left',
+  d: 'right',
+}
+
+/** The words over the playfield while the snake is not moving. */
+const OVERLAY: Readonly<Partial<Record<SnakeStatus, { text: string; color: string }>>> = {
+  ready: { text: 'Player 1', color: ARCADE.title },
+  paused: { text: 'Paused', color: ARCADE.title },
+  over: { text: 'Game over', color: ARCADE.danger },
+  won: { text: 'You win!', color: ARCADE.go },
+}
+
+// The line under the playfield. Each fits a pane about 40 columns wide on one
+// row: the board's height counts one row for it (ROWS_AROUND in rules.ts).
+const STATUS: Readonly<Record<SnakeStatus, { text: string; color: string; blinks: boolean }>> = {
+  ready: { text: 'PRESS AN ARROW TO START', color: ARCADE.title, blinks: true },
+  playing: { text: 'P PAUSE  M MENU  ESC CHAT', color: ARCADE.muted, blinks: false },
+  paused: { text: 'P OR ARROW TO RESUME', color: ARCADE.text, blinks: false },
+  over: { text: 'PRESS N TO CONTINUE', color: ARCADE.title, blinks: true },
+  won: { text: 'PRESS N TO PLAY AGAIN', color: ARCADE.title, blinks: true },
+}
+
+const startGame = (props: BoardProps) => {
+  const { width, height } = boardSize(props.columns, props.rows)
+
+  return newGame(width, height, Math.random)
+}
+
+const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
+  const { Box, Text } = surface.elements
+  let local = surface.state
+
+  if (local === undefined) {
+    local = {
+      game: startGame(props),
+      isPaneFocused: props.isPaneFocused,
+      isLit: true,
+      // Keys heard before this board was drawn belong to an earlier one.
+      keySeq: newestSeq(props.keys),
+    }
+    surface.setState(local)
+    startClock(surface)
+  } else if (local.isPaneFocused !== props.isPaneFocused) {
+    // The pane lost the keyboard (Esc, a click on the chat): stop the snake
+    // so it does not crash while nobody can steer it.
+    const game = props.isPaneFocused ? local.game : pause(local.game)
+    local = { ...local, game, isPaneFocused: props.isPaneFocused }
+    surface.setState(local)
+  }
+
+  const fresh = unseen(props.keys, local.keySeq)
+  if (fresh.length > 0) {
+    const game = fresh.reduce((sum, one) => press(sum, one.key, props) ?? sum, local.game)
+    local = { ...local, game, keySeq: newestSeq(fresh) }
+    surface.setState(local)
+  }
+
+  surface.onKey(event => {
+    const current = surface.state
+    if (!current || event.ctrl || event.meta) return
+
+    if (event.key === 'm') {
+      surface.post({ type: 'menu' } satisfies SnakeMessage)
+      return
+    }
+    const game = press(current.game, event.key, props)
+    if (game) surface.setState({ ...current, game })
+  })
+
+  const { game, isLit } = local
+  const inner = game.width * CELL_COLUMNS
+  const outer = inner + 2
+  const frame = bezel(inner)
+  const score = scoreText(points(game.score))
+  const best = scoreText(points(Math.max(props.best, game.score)))
+  // "1UP 00000" on the left, "HI 00000" on the right.
+  const gap = Math.max(1, outer - `1UP ${score}`.length - `HI ${best}`.length)
+  const overlay = OVERLAY[game.status]
+  const overlayRow = Math.max(0, Math.floor(game.height / 2) - 2)
+  const status = STATUS[game.status]
+  const statusText = status.text.length < outer ? center(status.text, outer) : status.text
+
+  return (
+    <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+      <Text>
+        <Text color={ARCADE.accent} bold>
+          1UP
+        </Text>
+        <Text color={ARCADE.text}> {score}</Text>
+        {' '.repeat(gap)}
+        <Text color={ARCADE.title} bold>
+          HI
+        </Text>
+        <Text color={ARCADE.text}> {best}</Text>
+      </Text>
+      <Text color={ARCADE.frame}>{frame.top}</Text>
+      {cells(game).map((row, y) => {
+        const ground = y % 2 === 0 ? ARCADE.screen : ARCADE.scanline
+
+        return (
+          <Text>
+            <Text color={ARCADE.frame}>{frame.side}</Text>
+            {overlay && y === overlayRow ? (
+              <Text color={overlay.color} backgroundColor={ground} bold>
+                {center(marquee(overlay.text, inner), inner)}
+              </Text>
+            ) : (
+              runs(row).map(run => drawRun(Text, run, ground, game.status))
+            )}
+            <Text color={ARCADE.frame}>{frame.side}</Text>
+          </Text>
+        )
+      })}
+      <Text color={ARCADE.frame}>{frame.bottom}</Text>
+      <Text color={status.blinks && !isLit ? ARCADE.unlit : status.color} bold={status.blinks}>
+        {statusText}
+      </Text>
+    </Box>
+  )
+}
+
+export default SnakeBoard
+
+/** What a key does to the game, or undefined for a key the board does not use. */
+function press(game: SnakeGame, key: string, props: BoardProps): SnakeGame | undefined {
+  const direction = DIRECTION_KEYS[key]
+  const isFinished = game.status === 'over' || game.status === 'won'
+
+  if (direction) return steer(game, direction)
+  if (key === 'p' || key === 'space' || key === ' ') return togglePause(game)
+  if (key === 'n' || (key === 'return' && isFinished)) return startGame(props)
+
+  return undefined
+}
+
+/** Moves the snake on the frame clock, faster as the score grows; blinks the line under it. */
+function startClock(surface: ClientSurface<Local>) {
+  let waited = 0
+  let blinkWaited = 0
+
+  surface.every(TICK_MS, () => {
+    const local = surface.state
+    if (!local) return
+
+    if (local.game.status !== 'playing') {
+      waited = 0
+      blinkWaited += TICK_MS
+      if (blinkWaited < BLINK_MS) return
+      blinkWaited = 0
+      // Rest lit with nobody looking, or when the viewer asked for less motion.
+      const rests = surface.isMotionReduced || !surface.isWindowFocused
+      const isLit = rests || !local.isLit
+      if (isLit !== local.isLit) surface.setState({ ...local, isLit })
+      return
+    }
+    if (!surface.isWindowFocused) {
+      surface.setState({ ...local, game: pause(local.game) })
+      return
+    }
+
+    waited += TICK_MS
+    if (waited < stepInterval(local.game.score)) return
+    waited = 0
+
+    const game = step(local.game, Math.random)
+    surface.setState({ ...local, game, isLit: true })
+    if (game.status === 'over' || game.status === 'won') {
+      surface.post({ type: 'score', score: game.score } satisfies SnakeMessage)
+    }
+  })
+}
+
+type Run = { kind: CellKind; length: number }
+
+/** Neighbouring cells of one kind, merged so a row is a few texts, not dozens. */
+function runs(row: readonly CellKind[]): Run[] {
+  const merged: Run[] = []
+  for (const kind of row) {
+    const last = merged[merged.length - 1]
+    if (last && last.kind === kind) last.length++
+    else merged.push({ kind, length: 1 })
+  }
+
+  return merged
+}
+
+function drawRun(
+  Text: ClientSurface['elements']['Text'],
+  run: Run,
+  ground: string,
+  status: SnakeStatus,
+) {
+  const blank = ' '.repeat(run.length * CELL_COLUMNS)
+  // A crashed snake turns red.
+  const isCrashed = status === 'over'
+
+  switch (run.kind) {
+    case 'empty':
+      return <Text backgroundColor={ground}>{blank}</Text>
+    case 'head':
+      return <Text backgroundColor={isCrashed ? ARCADE.danger : ARCADE.head}>{blank}</Text>
+    case 'body':
+      return <Text backgroundColor={isCrashed ? ARCADE.danger : ARCADE.go}>{blank}</Text>
+    case 'food':
+      return (
+        <Text color={ARCADE.accent} backgroundColor={ground} bold>
+          {'()'.repeat(run.length)}
+        </Text>
+      )
+  }
+}

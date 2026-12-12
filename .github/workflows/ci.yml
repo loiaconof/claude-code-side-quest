@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Validate and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The official native installer; the launcher lands in ~/.local/bin.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Show Claude Code version
+        run: claude --version
+
+      # Manifests, hooks and types, plus what the plugin directory requires.
+      # --strict fails on warnings too.
+      - name: Validate
+        run: claude plugin validate . --profile directory --strict
+
+      - name: Test
+        run: claude plugin test .
+
+      # release-please updates both; a hand edit to one of them shows here.
+      - name: Versions agree
+        run: |
+          manifest=$(jq -r .version .claude-plugin/plugin.json)
+          shown=$(sed -nE "s/^export const VERSION = '([^']+)'.*/\1/p" hooks/version.ts)
+          echo "plugin.json: $manifest, hooks/version.ts: $shown"
+          test -n "$shown" && test "$manifest" = "$shown"

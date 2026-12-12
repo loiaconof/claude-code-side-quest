@@ -1,0 +1,81 @@
+# Architecture
+
+Side Quest is a Claude Code mod: a hooks module the engine loads, with no build step. This page is the map for anyone who wants to change it or add a game.
+
+## The pieces
+
+```
+.claude-plugin/plugin.json        the mod's manifest: name, version, the state contract
+.claude-plugin/marketplace.json   makes the repository a marketplace of one plugin
+hooks/hooks.json                  names the module the engine loads: register.tsx
+hooks/register.tsx                the command, the screens, the messages from the boards
+hooks/arcade.ts                   the cabinet look every screen shares
+hooks/version.ts                  the version shown in the menu and the report
+hooks/games/index.ts              the registry: the menu's games, in order
+hooks/games/types.ts              what a game's manifest holds
+hooks/games/<game>/manifest.ts    a game's id, title, blurb and whether it is ready
+hooks/games/snake/rules.ts        Snake's rules, as pure functions
+hooks/games/snake/board.tsx       Snake's board, a Client surface module
+hooks/games/snake/keys.ts         the keys the pane passes on to the board
+types/index.d.ts                  the state contract: every value kept in $.state
+tests/                            claude plugin test: rules, screens, boards, report
+```
+
+## How a session meets the mod
+
+1. **`session.start`**: `register.tsx` registers `/side-quest`. The command is `immediate`, so it runs even while Claude is working.
+2. **`command.run`**: `/side-quest` opens the pane with `$.ui.open`, asking for the cabinet's dark ground (`ARCADE.screen`). `/side-quest report` prints the versions, the system and the pane's last size instead.
+3. **`ui.render` on `Pane`**: draws the screen the `screen` atom names. An empty value is the menu; any other value is a game's id.
+4. **`ui.key` on the pane** (terminal only): passes Snake's keys on to its board (see below).
+
+## State
+
+Three atoms, all declared in `types/index.d.ts`:
+
+| Atom | Holds | `shape` tag |
+| --- | --- | --- |
+| `side-quest.screen` | the screen on show: `''` for the menu, else a game's id | `screen-1` |
+| `side-quest.snakeBest` | the best Snake score of the session (food eaten) | `snake-best-1` |
+| `side-quest.snakeKeys` | the newest keys the pane heard for the Snake board, numbered | `snake-keys-1` |
+
+`$.state` outlives a reload of the module, while the module's own variables start over. When the meaning of a value changes, bump its `shape` tag: a value an older version stored is then dropped instead of misread.
+
+## Games
+
+Each game is a folder under `hooks/games/` with a `manifest.ts`. The registry (`hooks/games/index.ts`) imports each manifest by hand, because the hooks module cannot list folders. Picking a game in the menu sets the `screen` atom to its id, and `register.tsx` draws it.
+
+### Real-time games: a `Client` board
+
+A game that needs its own clock and keys (Snake) draws its board in a **`Client` surface module**, `hooks/games/snake/board.tsx`. It runs on the drawing thread, with:
+
+- **local state** (`surface.state` / `setState`): the game itself. It is not in `$.state`, so a module reload starts a fresh game.
+- **a frame clock** (`surface.every`): one tick every 25 ms moves the snake when its step time has passed (faster as it eats) and blinks the line under the board.
+- **keys** (`surface.onKey`): arrows or WASD to steer, `p` to pause, `n` for a new game, `m` for the menu. They reach `onKey` once the board itself holds the focus: a click, or on the desktop `$.ui.focus`.
+- **a channel to the hooks module** (`surface.post`): `{ type: 'menu' }` and `{ type: 'score', score }`, heard in `register.tsx` by the `ui.message` hook, which updates the atoms.
+
+The pane hands the board its props: the best score, whether the pane holds the keyboard (the board pauses when it loses it), the pane's size, which `rules.ts`'s `boardSize` fits the board to, and the keys the pane heard for it.
+
+On the terminal a `Client` in a docked pane hears keys only after a click on it, while the pane hears them as soon as it holds the keyboard. So `register.tsx` hooks `ui.key` for the pane, named keys only: on the Snake screen it keeps each move, pause or new-game key in the `snakeKeys` atom, numbered (`heard` in `keys.ts`), and takes it. The redraw hands the board the newest keys; it plays those newer than the last it took (`unseen`). Keys heard before a board was drawn are not its own. `M` goes on to the MENU button's hotkey.
+
+The rules (`rules.ts`) are pure functions, `newGame`, `steer`, `step` and friends, with the random source passed in, so tests drive them without a clock.
+
+Only the terminal and the desktop app draw a `Client`. On other surfaces the Snake screen shows a short note.
+
+## The look
+
+`hooks/arcade.ts` holds the palette and helpers: `bezel` for double-line frames, `marquee` for spaced capitals, `center`, and `scoreText` for five-digit scores. The pane's ground is forced dark, so every `Text` sets its own color from `ARCADE`. Theme colors and `dimColor` could be dark too, and vanish. Frames are drawn in characters inside a `mono` Box, and solid pixels are spaces with a background color: no half blocks or emoji, which a desktop font may lack.
+
+## Tests
+
+`claude plugin test .` runs `tests/*.test.ts(x)` in an environment like the one the hooks run in:
+
+- `snake.test.tsx`: the rules, the keys the pane passes on, then the board through `$.ui.mount` on `terminal` and `desktop`. Keys and the frame clock are driven with the mounted drawing's `key` and `advance`. The test kit does not raise `ui.key`, so the pane's own path is checked in a live terminal session.
+- `menu.test.tsx`: the menu, a game's placeholder screen, and `/side-quest` opening the pane.
+- `report.test.tsx`: `/side-quest report` and the version in the menu.
+- `arcade.test.ts`: the look's helpers.
+
+Tests find buttons by `key`, so every `Button` has a stable one.
+
+## Releases
+
+Commits on `main` follow Conventional Commits. release-please keeps a release pull request open. Merging it tags `vX.Y.Z`, writes `CHANGELOG.md`, and sets the version in both `.claude-plugin/plugin.json` and `hooks/version.ts`. People who installed the mod get it with `claude plugin update side-quest`.
