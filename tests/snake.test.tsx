@@ -4,6 +4,7 @@ import {
   cells,
   newGame,
   points,
+  resize,
   steer,
   step,
   stepInterval,
@@ -191,6 +192,42 @@ describe('the keys the pane passes on', () => {
   })
 })
 
+describe('a board of another size', () => {
+  test('a game not started starts over at the new size', () => {
+    expect(resize(game(), 14, 9, always(0))).toEqual(newGame(14, 9, always(0)))
+  })
+
+  test('the same size leaves the game as it is', () => {
+    const playing = game({ status: 'playing' })
+    expect(resize(playing, 10, 7, always(0))).toBe(playing)
+  })
+
+  test('a bigger board keeps the snake and the food where they are', () => {
+    const playing = game({ status: 'playing', food: { x: 9, y: 6 } })
+    const resized = resize(playing, 20, 12, always(0))
+
+    expect(resized).toMatchObject({ width: 20, height: 12, body: playing.body, food: { x: 9, y: 6 }, status: 'playing' })
+  })
+
+  test('a smaller board moves the snake in as little as it takes, and places food again where it fell out', () => {
+    // The snake is at (5,3) (4,3) (3,3); five columns wide, it moves one left.
+    const resized = resize(game({ status: 'paused', food: { x: 9, y: 6 } }), 5, 4, always(0))
+
+    expect(resized?.body).toEqual([
+      { x: 4, y: 3 },
+      { x: 3, y: 3 },
+      { x: 2, y: 3 },
+    ])
+    expect(resized?.food).toEqual({ x: 0, y: 0 })
+    expect(resized?.status).toBe('paused')
+  })
+
+  test('a snake wider than the board no longer fits', () => {
+    const body = Array.from({ length: 8 }, (_, x) => ({ x: 7 - x, y: 3 }))
+    expect(resize(game({ status: 'paused', body }), 6, 7, always(0))).toBeUndefined()
+  })
+})
+
 const PANE = {
   plugin: 'side-quest',
   component: 'Pane',
@@ -263,6 +300,43 @@ describe('the pane', () => {
         }
         await leave(ui)
       }
+    }
+  })
+
+  test('too small, the board says so and keeps the game, paused, until the pane grows back', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'right', in: BOARD })
+
+      await ui.redraw({ ...PANE.props, scroll: { offset: 0, bodyRows: 6 } })
+      expect(await onBoard(ui, /P A N E {3}T O O {3}S M A L L/)).toBeDefined()
+      expect(await onBoard(ui, /NEED 18×8 · NOW 40×6/)).toBeDefined()
+      // The pane draws no cabinet around it: no MENU key, no marquee.
+      expect(await ui.find({ key: 'back' })).toBeUndefined()
+      // Keys do nothing while it cannot be seen.
+      await ui.key({ key: 'p', in: BOARD })
+
+      await ui.redraw(PANE.props)
+      expect(await onBoard(ui, /P A U S E D/)).toBeDefined()
+      expect(await onBoard(ui, /P OR ARROW TO RESUME/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('a pane of another size fits the playfield to it, the game kept and paused', async $ => {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'right', in: BOARD })
+
+      await ui.redraw({ ...PANE.props, bodyColumns: 30 })
+      const fieldRows = await ui.findAll({ type: 'Text', text: /^│.*│$/, in: BOARD })
+      expect(fieldRows).toHaveLength(16)
+      expect(fieldRows.every(row => row.text.length === 30)).toBe(true)
+      expect((await onBoard(ui, /1UP/))?.text).toHaveLength(30)
+      expect(await onBoard(ui, /P OR ARROW TO RESUME/)).toBeDefined()
+      await leave(ui)
     }
   })
 

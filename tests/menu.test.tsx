@@ -79,6 +79,34 @@ test('the MENU key reads "(M) MENU": M is a hotkey off the terminal, a ui.key ho
   }
 })
 
+test('too small for the cabinet, the pane says so, and the menu comes back as it grows', async $ => {
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, props: { ...atRows(6), bodyColumns: 40 }, surface })
+
+    expect(await ui.find({ type: 'Text', text: /P A N E {3}T O O {3}S M A L L/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /MAKE THE WINDOW TALLER/ })).toBeDefined()
+    expect(await ui.find({ key: 'game:snake' })).toBeUndefined()
+
+    await ui.redraw({ ...PANE.props, bodyColumns: 14, scroll: { offset: 0, bodyRows: 14 } })
+    expect(await ui.find({ type: 'Text', text: /WIDER/ })).toBeDefined()
+
+    await ui.redraw(PANE.props)
+    expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
+    expect(await ui.find({ key: 'game:snake' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('where the size is not counted in cells, the cabinet draws whatever it says', async $ => {
+  for (const surface of ['vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, props: atRows(2), surface })
+
+    expect(await ui.find({ type: 'Text', text: /T O O|TOO SMALL/ })).toBeUndefined()
+    expect(await ui.find({ key: 'game:snake' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
 test('/side-quest opens the pane', async ($, on) => {
   const opened: string[] = []
   const grounds: unknown[] = []

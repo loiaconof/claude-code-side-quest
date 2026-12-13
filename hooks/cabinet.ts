@@ -644,3 +644,173 @@ export function messageScreen(cabinet: Cabinet, lines: readonly Row[]): Row[] {
     ...Array.from({ length: room - above }, () => blank),
   ]
 }
+
+// A pane too small for the cabinet.
+
+/** The narrowest pane the cabinet fits: the narrowest screen and its two walls. */
+export const MIN_COLUMNS = MIN_CELLS * CELL_COLUMNS + 2
+/** The shortest pane the cabinet fits: the shortest screen and tier S's three border rows. */
+export const MIN_ROWS = MIN_SCREEN_ROWS + CHROME_ROWS.S
+
+/** Whether the cabinet does not fit a pane this size. */
+export const isTooSmall = (columns: number, rows: number) => columns < MIN_COLUMNS || rows < MIN_ROWS
+
+/** `row` centered in `width` columns, the spare column on the right. */
+function centered(width: number, row: Row): Row {
+  const kept = cut(row, width)
+  const room = width - rowWidth(kept)
+  const before = Math.floor(room / 2)
+  const pad = (columns: number) => (columns > 0 ? [seg(' '.repeat(columns), ARCADE.line)] : [])
+
+  return [...pad(before), ...kept, ...pad(room - before)]
+}
+
+/** `text` broken between words into lines of at most `columns`, or undefined where a word is longer. */
+function wrap(text: string, columns: number): string[] | undefined {
+  const lines: string[] = []
+  for (const word of text.split(' ')) {
+    if (word.length > columns) return undefined
+    const last = lines[lines.length - 1]
+    if (last !== undefined && last.length + 1 + word.length <= columns) lines[lines.length - 1] = `${last} ${word}`
+    else lines.push(word)
+  }
+
+  return lines
+}
+
+/** Lines of one color, or undefined where `lines` is. */
+const painted = (lines: string[] | undefined, color: string, bold = false): Row[] | undefined =>
+  lines?.map(text => [seg(text, color, bold)])
+
+/** `rows`, or undefined where any is wider than `columns`. */
+const within = (rows: Row[], columns: number): Row[] | undefined =>
+  rows.every(row => rowWidth(row) <= columns) ? rows : undefined
+
+/**
+ * The words of the too-small screen for a pane `columns` by `rows`, as groups
+ * of lines at most `width` wide, richest first: the title, the size it needs
+ * and has, what to do.
+ */
+function tooSmallWords(columns: number, rows: number, width: number, isLit: boolean, isBare: boolean) {
+  const isNarrow = columns < MIN_COLUMNS
+  const isShort = rows < MIN_ROWS
+  const titleColor = isLit ? ARCADE.title : ARCADE.unlit
+  const need: Row = [seg('NEED', ARCADE.dim), seg(` ${MIN_COLUMNS}×${MIN_ROWS}`, ARCADE.text)]
+  const side = (value: number, isMissing: boolean) =>
+    isMissing ? seg(String(value), ARCADE.danger, true) : seg(String(value), ARCADE.text)
+  const now: Row = [seg('NOW ', ARCADE.dim), side(columns, isNarrow), seg('×', ARCADE.text), side(rows, isShort)]
+  const advice = `MAKE THE WINDOW ${isNarrow && isShort ? 'BIGGER' : isNarrow ? 'WIDER' : 'TALLER'}`
+
+  const spacedTitle = spaced('PANE TOO SMALL')
+  const titles = {
+    full:
+      spacedTitle.length <= width
+        ? [[seg(spacedTitle, titleColor, true)]]
+        : painted(wrap('PANE TOO SMALL', width), titleColor, true),
+    short: painted(wrap('TOO SMALL', width), titleColor, true),
+  }
+  const infos = {
+    now: within([[...need, seg(' · ', ARCADE.dim), ...now]], width) ?? within([need, now], width),
+    need: within([need], width),
+  }
+  const adviceRows = {
+    // With no frame to hold ESC CHAT, the advice line takes it where it fits.
+    withChat: isBare ? within([hint(advice, 'ESC CHAT')], width) : undefined,
+    full: painted(wrap(advice, width), ARCADE.dim),
+    short: within([[seg('ENLARGE IT', ARCADE.dim)]], width),
+  }
+
+  // What gives way first: NOW, then the advice shortens; on a short pane the
+  // advice goes before the title shortens.
+  return [
+    [titles.full, infos.now, adviceRows.withChat],
+    [titles.full, infos.now, adviceRows.full],
+    [titles.full, infos.need, adviceRows.full],
+    [titles.full, infos.need, adviceRows.short],
+    [titles.full, infos.now, []],
+    [titles.short, infos.need, adviceRows.short],
+    [titles.full, infos.need, []],
+    [titles.short, infos.need, []],
+    [titles.short, [], []],
+  ]
+}
+
+/** The groups as lines, with blank lines between all, after the title alone, or none: richest first. */
+function spacings(groups: (Row[] | undefined)[]): Row[][] {
+  if (groups.some(one => one === undefined)) return []
+  const [title, ...rest] = (groups as Row[][]).filter(one => one.length > 0)
+  if (!title) return []
+  const blank: Row = []
+  const joined = (between: boolean) => rest.flatMap(group => (between ? [blank, ...group] : group))
+
+  return [
+    [...title, ...joined(true)],
+    [...title, ...(rest.length > 0 ? [blank] : []), ...joined(false)],
+    [...title, ...joined(false)],
+  ]
+}
+
+/**
+ * What the pane shows when the cabinet does not fit (`isTooSmall`): that it
+ * is too small, the size it needs and its size now, the missing side in red,
+ * and what to do. `rows` rows, each `columns` wide.
+ *
+ * From 5 rows it sits in tier S's frame: SIDE QUEST and the version on top
+ * where they fit, ESC CHAT at the bottom. From 2 to 4 rows the lines stand
+ * alone; on one row, one line. Where room runs out the blank lines go first,
+ * then NOW, then the advice shortens, PANE TOO SMALL becomes TOO SMALL, and
+ * the advice goes. Lines break between words. The title blinks with `isLit`.
+ */
+export function tooSmallRows(columns: number, rows: number, version: string, isLit = true): Row[] {
+  if (columns < 1 || rows < 1) return []
+  const titleColor = isLit ? ARCADE.title : ARCADE.unlit
+  const blankRow = centered(columns, [])
+
+  if (rows === 1) {
+    const need = [seg('NEED', ARCADE.dim), seg(` ${MIN_COLUMNS}×${MIN_ROWS}`, ARCADE.text)]
+    const title = (text: string) => seg(text, titleColor, true)
+    const line =
+      [[title('TOO SMALL'), seg(' · ', ARCADE.dim), ...need], [title('TOO SMALL')], [title('SMALL')]].find(
+        one => rowWidth(one) <= columns,
+      ) ?? [title('SMALL')]
+
+    return [centered(columns, line)]
+  }
+
+  const fill = (lines: Row[], room: number, draw: (line: Row) => Row, blank: Row) => {
+    const above = Math.floor((room - lines.length) / 2)
+    return [
+      ...Array.from({ length: above }, () => blank),
+      ...lines.map(draw),
+      ...Array.from({ length: room - lines.length - above }, () => blank),
+    ]
+  }
+
+  if (rows >= 5 && columns >= 6) {
+    const inner = columns - 2
+    const lines = tooSmallWords(columns, rows, inner - 2, isLit, false)
+      .flatMap(spacings)
+      .find(one => one.length <= rows - 2)
+    if (lines) {
+      const top =
+        spread(
+          columns,
+          ['╒', '╕'],
+          '═',
+          [padded([seg(spaced('Side Quest'), ARCADE.ink, true)]), padded([versionSeg(version)])],
+          { lead: 1, tail: 1 },
+        ) ?? edge(columns, '╒', '═', '╕')
+      const bottom =
+        spread(columns, ['└', '┘'], '─', [padded([seg('ESC CHAT', ARCADE.dim)])], 'center') ??
+        edge(columns, '└', '─', '┘')
+
+      return [top, ...fill(lines, rows - 2, line => walled(columns, line, 'center'), walled(columns)), bottom]
+    }
+  }
+
+  const lines = tooSmallWords(columns, rows, columns, isLit, true)
+    .flatMap(spacings)
+    .find(one => one.length <= rows) ?? [[seg('SMALL', titleColor, true)]]
+
+  return fill(lines, rows, line => centered(columns, line), blankRow)
+}

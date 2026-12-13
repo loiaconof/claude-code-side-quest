@@ -146,6 +146,39 @@ export function step(game: SnakeGame, random: Random): SnakeGame {
   }
 }
 
+/**
+ * The game on a board of another size, as when the pane is resized. A game
+ * not started yet starts over at the new size. Otherwise the snake and the
+ * food keep their places, moved in as little as it takes to fit, and food
+ * that would land outside or on the snake is placed again. Undefined when
+ * the snake no longer fits.
+ */
+export function resize(game: SnakeGame, width: number, height: number, random: Random): SnakeGame | undefined {
+  if (game.width === width && game.height === height) return game
+  if (game.status === 'ready') return newGame(width, height, random)
+
+  const xs = game.body.map(cell => cell.x)
+  const ys = game.body.map(cell => cell.y)
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  if (maxX - minX >= width || maxY - minY >= height) return undefined
+
+  // The least shift that brings the snake inside: none where it already is.
+  const dx = Math.max(-minX, Math.min(0, width - 1 - maxX))
+  const dy = Math.max(-minY, Math.min(0, height - 1 - maxY))
+  const body = game.body.map(cell => ({ x: cell.x + dx, y: cell.y + dy }))
+  const moved = game.food && { x: game.food.x + dx, y: game.food.y + dy }
+  const isFoodKept =
+    moved !== undefined &&
+    moved.x >= 0 &&
+    moved.y >= 0 &&
+    moved.x < width &&
+    moved.y < height &&
+    !body.some(cell => isSame(cell, moved))
+  const food = isFoodKept ? moved : game.status === 'won' ? undefined : placeFood(width, height, body, random)
+
+  return { ...game, width, height, body, food }
+}
+
 /** The board as rows of cells, top row first. */
 export function cells(game: SnakeGame): CellKind[][] {
   const rows: CellKind[][] = Array.from({ length: game.height }, () =>

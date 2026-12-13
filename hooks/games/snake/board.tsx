@@ -11,16 +11,21 @@
 // It draws the cabinet's screen (see ../../cabinet.ts): the scores in the top
 // border, the playfield with scanlines between the walls, and what to press in
 // the bottom border. The pane draws the rest of the cabinet around it.
+//
+// When the pane is too small for the cabinet the pane draws nothing else, and
+// the board shows the too-small screen in place of the game, which it keeps,
+// paused. When the pane changes size the playfield is fitted to it again.
 
 import type { ClientModule, ClientSurface } from 'claude-code'
 
 import type { SnakeKeys } from '../../../types'
 import { ARCADE, BLINK_MS, center, marquee, scoreText } from '../../arcade'
-import { CELL_COLUMNS, cabinetFor, hint, scoresTop, screenBottom, seg } from '../../cabinet'
+import { CELL_COLUMNS, cabinetFor, hint, isTooSmall, scoresTop, screenBottom, seg, tooSmallRows } from '../../cabinet'
 import type { Cabinet, Row } from '../../cabinet'
 import { drawRow } from '../../rows'
+import { VERSION } from '../../version'
 import { newestSeq, unseen } from './keys'
-import { cells, newGame, pause, points, steer, step, stepInterval, togglePause } from './rules'
+import { cells, newGame, pause, points, resize, steer, step, stepInterval, togglePause } from './rules'
 import type { CellKind, Direction, SnakeGame, SnakeStatus } from './rules'
 
 /** What the pane hands the board. */
@@ -111,9 +116,21 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
     surface.setState(local)
   }
 
+  const isCramped = isTooSmall(props.columns, props.rows)
+  const cabinet = cabinetFor(props.columns, props.rows)
+  if (isCramped && local.game.status === 'playing') {
+    // The cabinet no longer fits: stop the snake until it does.
+    local = { ...local, game: pause(local.game) }
+    surface.setState(local)
+  } else if (!isCramped && (local.game.width !== cabinet.cells || local.game.height !== cabinet.screenRows)) {
+    local = { ...local, game: fitted(local.game, cabinet, surface) }
+    surface.setState(local)
+  }
+
   const fresh = unseen(props.keys, local.keySeq)
   if (fresh.length > 0) {
-    const game = fresh.reduce((sum, one) => press(sum, one.key, props) ?? sum, local.game)
+    // Too small to see the game, the keys are taken and do nothing.
+    const game = isCramped ? local.game : fresh.reduce((sum, one) => press(sum, one.key, props) ?? sum, local.game)
     local = { ...local, game, keySeq: newestSeq(fresh) }
     surface.setState(local)
   }
@@ -126,12 +143,20 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       surface.post({ type: 'menu' } satisfies SnakeMessage)
       return
     }
+    if (isCramped) return
     const game = press(current.game, event.key, props)
     if (game) surface.setState({ ...current, game })
   })
 
   const { game, isLit } = local
-  const cabinet = cabinetFor(props.columns, props.rows)
+  if (isCramped) {
+    return (
+      <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+        {tooSmallRows(props.columns, props.rows, VERSION, isLit).map(row => drawRow(Text, row))}
+      </Box>
+    )
+  }
+
   const inner = game.width * CELL_COLUMNS
   const overlay = OVERLAY[game.status]
   const overlayRow = Math.max(0, Math.floor(game.height / 2) - 2)
@@ -171,6 +196,20 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
 }
 
 export default SnakeBoard
+
+/**
+ * The game fitted to the cabinet's screen after the pane changed size: a
+ * game in play pauses, so nobody crashes into a wall that moved. A snake too
+ * long for the new playfield ends its game, its score kept, and a new one waits.
+ */
+function fitted(game: SnakeGame, cabinet: Cabinet, surface: ClientSurface<Local>): SnakeGame {
+  const resized = resize(game, cabinet.cells, cabinet.screenRows, Math.random)
+  if (resized) return pause(resized)
+
+  if (game.score > 0) surface.post({ type: 'score', score: game.score } satisfies SnakeMessage)
+
+  return newGame(cabinet.cells, cabinet.screenRows, Math.random)
+}
 
 /** The bottom border: what to press now, blinking where it asks for a key. */
 function bottomBorder(cabinet: Cabinet, status: SnakeStatus, isLit: boolean): Row {

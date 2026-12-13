@@ -8,12 +8,14 @@ import {
   deckRows,
   gameButton,
   hint,
+  isTooSmall,
   marqueeRows,
   menuScreen,
   messageScreen,
   screenBottom,
   screenTop,
   seg,
+  tooSmallRows,
 } from './cabinet'
 import type { Cabinet, DeckKey, MenuGame, Row } from './cabinet'
 import { GAMES } from './games/index'
@@ -155,6 +157,13 @@ export const register: Register = on => {
     const rows = e.props.scroll.bodyRows
     lastPane = { surface: e.surface, placement: e.props.placement, columns, rows }
     const cabinet = cabinetFor(columns, rows)
+    // The terminal and desktop count the pane in character cells, and only
+    // they draw a `Client`: the other surfaces list it among their elements
+    // but leave it empty. Elsewhere the size may mean something else, so the
+    // cabinet is drawn whatever it says.
+    const isCellular = e.surface === 'terminal' || e.surface === 'desktop'
+    const canDrawBoard = isCellular && 'Client' in elements
+    const isCramped = isCellular && isTooSmall(columns, rows)
 
     const pick = async (id: string) => {
       await update($, screen, () => id)
@@ -208,6 +217,16 @@ export const register: Register = on => {
       </Box>
     )
 
+    // Too small for the cabinet: say so instead. A Snake board stays drawn and
+    // says it itself, so the game it holds is kept, paused.
+    if (isCramped && !(game?.id === SNAKE && canDrawBoard)) {
+      return (
+        <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+          {tooSmallRows(columns, rows, VERSION).map(draw)}
+        </Box>
+      )
+    }
+
     if (!game) {
       const lastHotkey = Math.min(GAMES.length, 9)
       const play = `1-${lastHotkey} PLAY`
@@ -223,9 +242,6 @@ export const register: Register = on => {
       return cabinetAround(screenRows, undefined, menuKeys(), menuHints(cabinet, play))
     }
 
-    // The board is a `Client`, which only the terminal and desktop draw: the
-    // other surfaces list it among their elements but leave it empty.
-    const canDrawBoard = e.surface === 'terminal' || e.surface === 'desktop'
     if (game.id === SNAKE && canDrawBoard && 'Client' in elements) {
       const { Client } = elements
       const props: BoardProps = {
@@ -236,6 +252,13 @@ export const register: Register = on => {
         keys: await read($, snakeKeys),
       }
       const board = <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />
+      if (isCramped) {
+        return (
+          <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+            {board}
+          </Box>
+        )
+      }
 
       return cabinetAround(undefined, board, SNAKE_KEYS, gameHints(cabinet, 'ARROWS MOVE'))
     }

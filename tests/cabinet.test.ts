@@ -1,18 +1,23 @@
 import { describe, expect, test } from 'claude-code/testing'
 
+import { ARCADE } from '../hooks/arcade'
 import {
   cabinetFor,
   CHROME_ROWS,
   deckRows,
   hint,
+  isTooSmall,
   marqueeRows,
   menuScreen,
   messageScreen,
+  MIN_COLUMNS,
+  MIN_ROWS,
   rowWidth,
   scoresTop,
   screenBottom,
   screenTop,
   seg,
+  tooSmallRows,
 } from '../hooks/cabinet'
 import type { Cabinet, DeckKey, MenuGame, Row } from '../hooks/cabinet'
 
@@ -236,5 +241,88 @@ describe('every row is as wide as the cabinet', () => {
 
     expect(rows.some(row => row.startsWith('│ 1: SNAKE ...'))).toBe(true)
     expect(rows.some(row => row.includes('00120') && !row.includes('HI'))).toBe(true)
+  })
+})
+
+describe('a pane too small for the cabinet', () => {
+  test('the cabinet needs 18 columns and 8 rows: the narrowest screen, the shortest, and tier S around it', () => {
+    expect([MIN_COLUMNS, MIN_ROWS]).toEqual([18, 8])
+    expect(isTooSmall(18, 8)).toBe(false)
+    expect(isTooSmall(17, 8)).toBe(true)
+    expect(isTooSmall(18, 7)).toBe(true)
+    expect(cabinetFor(18, 8)).toMatchObject({ tier: 'S', width: 18, screenRows: 5 })
+  })
+
+  test('the screen at the sizes designed', () => {
+    expect(tooSmallRows(40, 6, VERSION).map(text)).toEqual([
+      '╒═ S I D E   Q U E S T ═══════ V0.1.0 ═╕',
+      '│     P A N E   T O O   S M A L L      │',
+      '│                                      │',
+      '│         NEED 18×8 · NOW 40×6         │',
+      '│        MAKE THE WINDOW TALLER        │',
+      '└────────────── ESC CHAT ──────────────┘',
+    ])
+    expect(tooSmallRows(14, 14, VERSION).map(text)).toEqual([
+      '╒════════════╕',
+      '│            │',
+      '│  PANE TOO  │',
+      '│   SMALL    │',
+      '│            │',
+      '│ NEED 18×8  │',
+      '│ NOW 14×14  │',
+      '│            │',
+      '│  MAKE THE  │',
+      '│   WINDOW   │',
+      '│   WIDER    │',
+      '│            │',
+      '│            │',
+      '└─ ESC CHAT ─┘',
+    ])
+    expect(tooSmallRows(16, 5, VERSION).map(text)).toEqual([
+      '╒══════════════╕',
+      '│  TOO SMALL   │',
+      '│  NEED 18×8   │',
+      '│  ENLARGE IT  │',
+      '└── ESC CHAT ──┘',
+    ])
+    expect(tooSmallRows(40, 3, VERSION).map(text)).toEqual([
+      '      P A N E   T O O   S M A L L       ',
+      '          NEED 18×8 · NOW 40×3          ',
+      '   MAKE THE WINDOW TALLER · ESC CHAT    ',
+    ])
+    expect(tooSmallRows(30, 1, VERSION).map(text)).toEqual(['    TOO SMALL · NEED 18×8     '])
+  })
+
+  test('on a short pane the advice goes before the title shortens', () => {
+    expect(tooSmallRows(60, 2, VERSION).map(text).map(row => row.trim())).toEqual([
+      'P A N E   T O O   S M A L L',
+      'NEED 18×8 · NOW 60×2',
+    ])
+  })
+
+  test('the missing side is red, the title blinks by its color', () => {
+    const now = tooSmallRows(14, 14, VERSION)[6]!
+    expect(now.find(one => one.text === '14')?.color).toBe(ARCADE.danger)
+    expect(now.find(one => one.text === '×')).toBeDefined()
+    expect(tooSmallRows(40, 6, VERSION)[3]!.find(one => one.text === '6')?.color).toBe(ARCADE.danger)
+    expect(tooSmallRows(40, 6, VERSION)[3]!.find(one => one.text === '40')?.color).toBe(ARCADE.text)
+
+    const lit = tooSmallRows(40, 6, VERSION, true)[1]!
+    const unlit = tooSmallRows(40, 6, VERSION, false)[1]!
+    expect(text(unlit)).toBe(text(lit))
+    expect(lit.find(one => one.text.includes('P A N E'))?.color).toBe(ARCADE.title)
+    expect(unlit.find(one => one.text.includes('P A N E'))?.color).toBe(ARCADE.unlit)
+  })
+
+  test('at every size it fills the pane exactly', () => {
+    for (let columns = 1; columns <= 60; columns++) {
+      for (let rows = 1; rows <= 24; rows++) {
+        const drawn = tooSmallRows(columns, rows, VERSION)
+        if (drawn.length !== rows || drawn.some(row => rowWidth(row) !== columns)) {
+          throw new Error(`${columns}x${rows}: ${drawn.length} rows, widths ${drawn.map(rowWidth).join(',')}`)
+        }
+      }
+    }
+    expect(tooSmallRows(0, 5, VERSION)).toEqual([])
   })
 })

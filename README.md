@@ -35,6 +35,7 @@ To update: `claude plugin update side-quest`, then `/reload-plugins`.
 - Claude Code 2.1.275 or later (developed and tested on 2.1.346).
 - To see the pane **beside** the chat, the terminal needs the fullscreen layout and at least 110 columns. Otherwise the pane opens above the prompt.
 - Snake plays in the terminal and in the desktop app. Other surfaces show the menu only.
+- The pane needs at least 18 columns and 8 rows. A smaller one says so, and a game in play waits, paused, until it grows back.
 
 ## Usage
 
