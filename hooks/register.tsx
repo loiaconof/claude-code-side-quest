@@ -21,8 +21,11 @@ import type { Cabinet, DeckKey, MenuGame, Row } from './cabinet'
 import { GAMES } from './games/index'
 import type { GameManifest } from './games/index'
 import type { BoardProps, SnakeMessage } from './games/snake/board'
+import { claimed, posted } from './games/snake/keep'
+import type { Keep } from './games/snake/keep'
 import { BOARD_KEYS, heard } from './games/snake/keys'
 import { points } from './games/snake/rules'
+import type { SnakeGame } from './games/snake/rules'
 import { drawRow } from './rows'
 import { VERSION } from './version'
 
@@ -46,6 +49,16 @@ let lastPane: PaneSeen | undefined
  * hook no `$` call. Starts over at a reload, until the next drawing.
  */
 let drawnScreen: Screen | undefined
+/**
+ * The Snake game kept for each surface (`terminal`, `desktop`), handed to a
+ * board drawn anew: when the pane moves (beside the chat, under it,
+ * minimized) or closes and opens again, its `Client` starts with empty state.
+ * One game a surface, as a session drawn on both plays one game on each. The
+ * rules are in keep.ts. Not an atom: it changes every step, and nothing is
+ * drawn from it but the handover. Emptied for the menu, as a game left is
+ * over; starts over at a reload.
+ */
+const keeps = new Map<string, Keep>()
 /**
  * The too-small screen's blink while the pane draws it: the title's phase,
  * the timer that turns it, and whether a drawing showed it since the last turn.
@@ -110,16 +123,30 @@ export const register: Register = on => {
     return { text, isTextDisplayOnly: true }
   })
 
-  // What the Snake board posts: back to the menu, or a finished game's score.
+  // What the Snake board posts: back to the menu, its claim on the game kept,
+  // or its game, to keep (keep.ts). Each carries the best score it finished.
   on('ui.message', async ($, e, next) => {
     if (e.requestId !== PANE || e.element !== SNAKE_BOARD) return next(e)
 
-    const message = e.data as SnakeMessage | null
+    const message = e.data as Partial<SnakeMessage> | null
+    // The keep changes before any await, so posts count in the order they came.
     if (message?.type === 'menu') {
-      await update($, screen, () => MENU)
-    } else if (message?.type === 'score' && typeof message.score === 'number') {
-      await update($, snakeBest, best => Math.max(best, message.score))
+      keeps.clear()
+    } else if (message?.type === 'claim' && typeof message.by === 'string') {
+      // Drawn anew, the pane's props hand the board the game kept; drawn on
+      // another screen, it empties the keep again.
+      keeps.set(e.surface, claimed(keeps.get(e.surface) ?? {}, message.by))
+      $.ui.invalidate('ui.render')
+    } else if (message?.type === 'game' && typeof message.by === 'string' && isGame(message.game)) {
+      // Only while Snake is drawn: a board on its way out can post after the menu is.
+      const keep = keeps.get(e.surface)
+      if (keep && drawnScreen === SNAKE) keeps.set(e.surface, posted(keep, message.by, message.game))
     }
+    const best = message?.best
+    if (typeof best === 'number' && Number.isFinite(best) && best > (await read($, snakeBest))) {
+      await update($, snakeBest, known => Math.max(known, best))
+    }
+    if (message?.type === 'menu') await update($, screen, () => MENU)
 
     return {}
   })
@@ -145,6 +172,7 @@ export const register: Register = on => {
 
       if (e.key === 'm') {
         if (drawnScreen === undefined || drawnScreen === MENU) return next(e)
+        keeps.clear()
         void update($, screen, () => MENU).catch(() => undefined)
 
         return {}
@@ -164,6 +192,8 @@ export const register: Register = on => {
     const { Box, Text, Button } = elements
     const current = await read($, screen)
     drawnScreen = current
+    if (current !== SNAKE) keeps.clear()
+    const handover = keeps.get(e.surface)?.handover
     const best = await read($, snakeBest)
     const game = GAMES.find(one => one.id === current)
     const columns = e.props.bodyColumns
@@ -180,6 +210,11 @@ export const register: Register = on => {
     // advice to make it bigger there.
     const isCramped = isCellular && e.props.placement !== 'widget' && isTooSmall(columns, rows)
 
+    // Back to the menu: the game left is over, so no board takes it up again.
+    const toMenu = () => {
+      keeps.clear()
+      return update($, screen, () => MENU)
+    }
     const pick = async (id: string) => {
       await update($, screen, () => id)
       // Hand the keys to the board, so the arrows steer at once. Best effort:
@@ -200,7 +235,7 @@ export const register: Register = on => {
       const runs = row.slice(start, end)
       const hotkey =
         runs.find(one => one.hotkey)?.hotkey ?? (key === BACK && e.surface !== 'terminal' ? 'm' : undefined)
-      const onPress = () => (key === BACK ? update($, screen, () => MENU) : pick(key.replace(/^game:/, '')))
+      const onPress = () => (key === BACK ? toMenu() : pick(key.replace(/^game:/, '')))
 
       return (
         <Box flexDirection="row">
@@ -290,6 +325,7 @@ export const register: Register = on => {
         rows,
         isCramped,
         keys: await read($, snakeKeys),
+        ...(handover ? { handover } : {}),
       }
       const board = <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />
       if (isCramped) return centered(board)
@@ -310,6 +346,21 @@ export const register: Register = on => {
 
     return cabinetAround(screenRows, undefined, PLACEHOLDER_KEYS, gameHints(cabinet))
   })
+}
+
+/** Whether a posted game has the shape of one: it crosses from the drawing thread. */
+function isGame(value: unknown): value is SnakeGame {
+  const game = value as Partial<SnakeGame> | null
+  return (
+    typeof game === 'object' &&
+    game !== null &&
+    Array.isArray(game.body) &&
+    game.body.length > 0 &&
+    typeof game.width === 'number' &&
+    typeof game.height === 'number' &&
+    typeof game.score === 'number' &&
+    typeof game.status === 'string'
+  )
 }
 
 /** A game as the menu lists it: its high score where it keeps one, SOON where it is not written yet. */

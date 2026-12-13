@@ -140,7 +140,7 @@ describe('the rules', () => {
 
     const full = step(almost, always(0))
     expect(full.status).toBe('won')
-    expect(full.food).toBeUndefined()
+    expect(full.food).toBeNull()
   })
 
   test('each food is worth 10 points on the display', () => {
@@ -506,17 +506,136 @@ describe('the pane', () => {
     }
   })
 
-  test("a finished game's score becomes the best", async $ => {
-    for (const surface of SURFACES) {
+  test('every post carries the best score its board finished: a later post in the frame loses none', async $ => {
+    // The best is the session's: each surface starts from the one before.
+    for (const [index, surface] of SURFACES.entries()) {
       const ui = await $.ui.mount({ ...PANE, surface })
       await ui.press({ key: 'game:snake' })
+      const tens = index * 10
+      const hi = (best: number) => new RegExp(`HI ${String(best * 10).padStart(5, '0')}`)
 
-      await ui.post({ type: 'score', score: 7 }, { in: BOARD })
-      expect(await onBoard(ui, /HI 00070/)).toBeDefined()
+      // N pressed as the snake crashed: the new game's post replaced the
+      // finished one's, and carries its best.
+      await ui.post({ type: 'game', by: 'other', game: game(), best: tens + 7 }, { in: BOARD })
+      expect(await onBoard(ui, hi(tens + 7))).toBeDefined()
 
-      // A lower score leaves the best as it is.
-      await ui.post({ type: 'score', score: 3 }, { in: BOARD })
-      expect(await onBoard(ui, /HI 00070/)).toBeDefined()
+      // A lower best leaves it as it is.
+      await ui.post({ type: 'game', by: 'other', game: game(), best: tens + 3 }, { in: BOARD })
+      expect(await onBoard(ui, hi(tens + 7))).toBeDefined()
+
+      // M pressed as the snake crashed: the menu's post carries it too.
+      await ui.post({ type: 'menu', best: tens + 9 }, { in: BOARD })
+      expect(await ui.find({ type: 'Text', text: hi(tens + 9) })).toBeDefined()
+      await ui.unmount()
+    }
+  })
+
+  test('a board drawn anew takes up the game the last one left, paused', async $ => {
+    for (const surface of SURFACES) {
+      // The pane moving beside or under the chat, or closed and opened, draws
+      // its board anew: here, a drawing unmounted and mounted again.
+      let ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'down', in: BOARD })
+      await ui.advance(450)
+      // The food is the field's only text; the words PAUSED cover row 6 of 16.
+      const field = async () =>
+        (await ui.findAll({ type: 'Text', text: /^│.*│$/, in: BOARD }))
+          .map(row => row.text)
+          .filter((_, y) => y !== 6)
+      const before = await field()
+      await ui.unmount()
+
+      ui = await $.ui.mount({ ...PANE, surface })
+      expect(await onBoard(ui, /P A U S E D/)).toBeDefined()
+      expect(await onBoard(ui, /P L A Y E R/)).toBeUndefined()
+      expect(await field()).toEqual(before)
+
+      await ui.key({ key: 'p', in: BOARD })
+      expect(await onBoard(ui, /P PAUSE/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('a game is kept from the board handed it last: one behind is refused, and the board drawn anew takes it up', async $ => {
+    for (const surface of SURFACES) {
+      let ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'down', in: BOARD })
+
+      // A board drawn from an older drawing, never handed the game: refused.
+      await ui.post({ type: 'game', by: 'stale', game: { ...game(), score: 4 }, best: 0 }, { in: BOARD })
+      // A board drawn anew claims the game: from then on it owns it, and the
+      // board on screen, handed its game long ago, plays on unsaved.
+      await ui.post({ type: 'claim', by: 'heir', best: 0 }, { in: BOARD })
+      expect(await onBoard(ui, /1UP 00000/)).toBeDefined()
+      expect(await onBoard(ui, /P PAUSE/)).toBeDefined()
+      await ui.post({ type: 'game', by: 'heir', game: { ...game(), score: 5, status: 'paused' }, best: 0 }, { in: BOARD })
+      await ui.key({ key: 'left', in: BOARD })
+      await ui.advance(450)
+
+      // The next board drawn is handed the heir's game, paused.
+      await ui.unmount()
+      ui = await $.ui.mount({ ...PANE, surface })
+      expect(await onBoard(ui, /1UP 00050/)).toBeDefined()
+      expect(await onBoard(ui, /P A U S E D/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('a session drawn on the terminal and the desktop plays one game on each', async $ => {
+    const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await terminal.press({ key: 'game:snake' })
+    await terminal.key({ key: 'down', in: BOARD })
+    await terminal.advance(450)
+
+    // The desktop draws Snake too: a new game of its own, not the terminal's.
+    const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await onBoard(desktop, /P L A Y E R {3}1/)).toBeDefined()
+    await desktop.key({ key: 'right', in: BOARD })
+    await terminal.advance(300)
+    await desktop.redraw(PANE.props)
+    await terminal.redraw(PANE.props)
+    expect(await onBoard(desktop, /P PAUSE/)).toBeDefined()
+    expect(await onBoard(terminal, /P PAUSE/)).toBeDefined()
+
+    await desktop.unmount()
+    await leave(terminal)
+  })
+
+  test('a game left for the menu is over: Snake again starts a new one', async $ => {
+    for (const surface of SURFACES) {
+      let ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'down', in: BOARD })
+      await ui.advance(450)
+      await ui.press({ key: 'back' })
+      // The engine drops the board with the menu; the kit keeps it while the
+      // drawing lives, so a new drawing stands in for it.
+      await ui.unmount()
+
+      ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      expect(await onBoard(ui, /P L A Y E R {3}1/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test('m on the board mid-game goes to the menu, and the game is not kept', async $ => {
+    for (const surface of SURFACES) {
+      let ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      await ui.key({ key: 'down', in: BOARD })
+      await ui.advance(300)
+      // The clock goes on stepping while the menu is asked for.
+      await ui.key({ key: 'm', in: BOARD })
+      await ui.advance(300)
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
+      await ui.unmount()
+
+      ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      expect(await onBoard(ui, /P L A Y E R {3}1/)).toBeDefined()
       await leave(ui)
     }
   })

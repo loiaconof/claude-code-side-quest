@@ -22,8 +22,8 @@ export type SnakeGame = {
   readonly heading: Direction
   /** Turns asked for and not taken yet, oldest first, at most two. */
   readonly turns: readonly Direction[]
-  /** Where the food is; absent once the board is full. */
-  readonly food: Cell | undefined
+  /** Where the food is; null once the board is full (null, not undefined: a game crosses as JSON). */
+  readonly food: Cell | null
   /** Food eaten in this game. */
   readonly score: number
   readonly status: SnakeStatus
@@ -121,7 +121,7 @@ export function step(game: SnakeGame, random: Random): SnakeGame {
   const [next, ...turns] = game.turns
   const heading = next ?? game.heading
   const head = move(game.body[0]!, heading)
-  const eats = game.food !== undefined && isSame(head, game.food)
+  const eats = game.food !== null && isSame(head, game.food)
   // The tail moves out of the way in this same step, unless the snake grows.
   const kept = eats ? game.body : game.body.slice(0, -1)
   const isOffBoard = head.x < 0 || head.y < 0 || head.x >= game.width || head.y >= game.height
@@ -166,13 +166,13 @@ export function resize(game: SnakeGame, width: number, height: number, random: R
   const body = game.body.map(cell => ({ x: cell.x + dx, y: cell.y + dy }))
   const moved = game.food && { x: game.food.x + dx, y: game.food.y + dy }
   const isFoodKept =
-    moved !== undefined &&
+    moved !== null &&
     moved.x >= 0 &&
     moved.y >= 0 &&
     moved.x < width &&
     moved.y < height &&
     !body.some(cell => isSame(cell, moved))
-  const food = isFoodKept ? moved : game.status === 'won' ? undefined : placeFood(width, height, body, random)
+  const food = isFoodKept ? moved : game.status === 'won' ? null : placeFood(width, height, body, random)
 
   return { ...game, width, height, body, food }
 }
@@ -222,13 +222,13 @@ function isSame(a: Cell, b: Cell) {
   return a.x === b.x && a.y === b.y
 }
 
-/** A free cell picked at random, or undefined when the board is full. */
+/** A free cell picked at random, or null when the board is full. */
 function placeFood(
   width: number,
   height: number,
   body: readonly Cell[],
   random: Random,
-): Cell | undefined {
+): Cell | null {
   const taken = new Set(body.map(cell => `${cell.x},${cell.y}`))
   const free: Cell[] = []
   for (let y = 0; y < height; y++) {
@@ -237,5 +237,5 @@ function placeFood(
     }
   }
 
-  return free[Math.floor(random() * free.length)]
+  return free[Math.floor(random() * free.length)] ?? null
 }
