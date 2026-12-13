@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/loiaconof/claude-code-side-quest/compare/v0.2.0...v0.2.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* keep the Snake game when the pane moves or opens again ([#7](https://github.com/loiaconof/claude-code-side-quest/issues/7)) ([526b0f0](https://github.com/loiaconof/claude-code-side-quest/commit/526b0f0ee14b19abadfe8ff0bb4fb900c937c606))
+
 ## [0.2.0](https://github.com/loiaconof/claude-code-side-quest/compare/v0.1.0...v0.2.0) (2026-12-13)
 
 
