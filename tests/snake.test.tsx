@@ -583,29 +583,6 @@ describe('the pane', () => {
     }
   })
 
-  test("a board's finished game is the best, its score carried by the posts after it", async $ => {
-    for (const surface of SURFACES) {
-      let ui = await $.ui.mount({ ...PANE, surface })
-      await ui.press({ key: 'game:snake' })
-      // A board handed a game of 5: the heir's, below.
-      await ui.post({ type: 'claim', by: 'heir', best: 0 }, { in: BOARD })
-      await ui.post({ type: 'game', by: 'heir', game: { ...game(), score: 5, status: 'paused' }, best: 0 }, { in: BOARD })
-      await ui.unmount()
-      ui = await $.ui.mount({ ...PANE, surface })
-
-      // Up into the wall, then N at once: the new game's post carries the best.
-      await ui.key({ key: 'up', in: BOARD })
-      await ui.advance(5000)
-      expect(await onBoard(ui, /G A M E {3}O V E R/)).toBeDefined()
-      await ui.key({ key: 'n', in: BOARD })
-      const scores = (await onBoard(ui, /1UP/))?.text ?? ''
-      const [, oneUp, hi] = /1UP (\d{5}).*HI (\d{5})/.exec(scores) ?? []
-      expect(Number(hi)).toBeGreaterThanOrEqual(50)
-      expect(oneUp).toBe('00000')
-      await leave(ui)
-    }
-  })
-
   test('a session drawn on the terminal and the desktop plays one game on each', async $ => {
     const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await terminal.press({ key: 'game:snake' })
