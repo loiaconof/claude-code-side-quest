@@ -506,20 +506,27 @@ describe('the pane', () => {
     }
   })
 
-  test("a finished game's score becomes the best", async $ => {
-    for (const surface of SURFACES) {
+  test('every post carries the best score its board finished: a later post in the frame loses none', async $ => {
+    // The best is the session's: each surface starts from the one before.
+    for (const [index, surface] of SURFACES.entries()) {
       const ui = await $.ui.mount({ ...PANE, surface })
       await ui.press({ key: 'game:snake' })
-      const over = (score: number): SnakeGame => ({ ...game(), score, status: 'over' })
+      const tens = index * 10
+      const hi = (best: number) => new RegExp(`HI ${String(best * 10).padStart(5, '0')}`)
 
-      await ui.post({ type: 'game', game: over(7), by: 'other', base: 0 }, { in: BOARD })
-      expect(await onBoard(ui, /HI 00070/)).toBeDefined()
+      // N pressed as the snake crashed: the new game's post replaced the
+      // finished one's, and carries its best.
+      await ui.post({ type: 'game', by: 'other', game: game(), best: tens + 7 }, { in: BOARD })
+      expect(await onBoard(ui, hi(tens + 7))).toBeDefined()
 
-      // A lower score leaves the best as it is, and a game in play is not done.
-      await ui.post({ type: 'game', game: over(3), by: 'other', base: 0 }, { in: BOARD })
-      await ui.post({ type: 'game', game: { ...game(), score: 9, status: 'playing' }, by: 'other', base: 0 }, { in: BOARD })
-      expect(await onBoard(ui, /HI 00070/)).toBeDefined()
-      await leave(ui)
+      // A lower best leaves it as it is.
+      await ui.post({ type: 'game', by: 'other', game: game(), best: tens + 3 }, { in: BOARD })
+      expect(await onBoard(ui, hi(tens + 7))).toBeDefined()
+
+      // M pressed as the snake crashed: the menu's post carries it too.
+      await ui.post({ type: 'menu', best: tens + 9 }, { in: BOARD })
+      expect(await ui.find({ type: 'Text', text: hi(tens + 9) })).toBeDefined()
+      await ui.unmount()
     }
   })
 
@@ -550,25 +557,51 @@ describe('the pane', () => {
     }
   })
 
-  test('a game is kept from the board it came from, or one that took it up: a board behind takes it up', async $ => {
+  test('a game is kept from the board handed it last: one behind is refused, and the board drawn anew takes it up', async $ => {
     for (const surface of SURFACES) {
       let ui = await $.ui.mount({ ...PANE, surface })
       await ui.press({ key: 'game:snake' })
-      // The board posted its new game: the game kept, seq 1. As a board that
-      // took that game up would post (paused, so no new best draws the pane):
-      const paused = { ...game(), score: 5, status: 'paused' } as const
-      await ui.post({ type: 'game', game: paused, by: 'heir', base: 1 }, { in: BOARD })
-      // A board behind the game kept (drawn from an older drawing) is refused,
-      // and the pane drawn anew at once: the board on screen, behind it too
-      // now, takes the game kept up.
-      await ui.post({ type: 'game', game: { ...game(), status: 'playing' }, by: 'stale', base: 0 }, { in: BOARD })
-      expect(await onBoard(ui, /P A U S E D/)).toBeDefined()
-      expect(await onBoard(ui, /1UP 00050/)).toBeDefined()
+      await ui.key({ key: 'down', in: BOARD })
 
-      // And a board drawn anew starts from it.
+      // A board drawn from an older drawing, never handed the game: refused.
+      await ui.post({ type: 'game', by: 'stale', game: { ...game(), score: 4 }, best: 0 }, { in: BOARD })
+      // A board drawn anew claims the game: from then on it owns it, and the
+      // board on screen, handed its game long ago, plays on unsaved.
+      await ui.post({ type: 'claim', by: 'heir', best: 0 }, { in: BOARD })
+      expect(await onBoard(ui, /1UP 00000/)).toBeDefined()
+      expect(await onBoard(ui, /P PAUSE/)).toBeDefined()
+      await ui.post({ type: 'game', by: 'heir', game: { ...game(), score: 5, status: 'paused' }, best: 0 }, { in: BOARD })
+      await ui.key({ key: 'left', in: BOARD })
+      await ui.advance(450)
+
+      // The next board drawn is handed the heir's game, paused.
       await ui.unmount()
       ui = await $.ui.mount({ ...PANE, surface })
       expect(await onBoard(ui, /1UP 00050/)).toBeDefined()
+      expect(await onBoard(ui, /P A U S E D/)).toBeDefined()
+      await leave(ui)
+    }
+  })
+
+  test("a board's finished game is the best, its score carried by the posts after it", async $ => {
+    for (const surface of SURFACES) {
+      let ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'game:snake' })
+      // A board handed a game of 5: the heir's, below.
+      await ui.post({ type: 'claim', by: 'heir', best: 0 }, { in: BOARD })
+      await ui.post({ type: 'game', by: 'heir', game: { ...game(), score: 5, status: 'paused' }, best: 0 }, { in: BOARD })
+      await ui.unmount()
+      ui = await $.ui.mount({ ...PANE, surface })
+
+      // Up into the wall, then N at once: the new game's post carries the best.
+      await ui.key({ key: 'up', in: BOARD })
+      await ui.advance(5000)
+      expect(await onBoard(ui, /G A M E {3}O V E R/)).toBeDefined()
+      await ui.key({ key: 'n', in: BOARD })
+      const scores = (await onBoard(ui, /1UP/))?.text ?? ''
+      const [, oneUp, hi] = /1UP (\d{5}).*HI (\d{5})/.exec(scores) ?? []
+      expect(Number(hi)).toBeGreaterThanOrEqual(50)
+      expect(oneUp).toBe('00000')
       await leave(ui)
     }
   })
