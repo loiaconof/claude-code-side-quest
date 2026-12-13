@@ -7,8 +7,9 @@
 // for each surface, and handed from board to board:
 //
 // - A new board claims the game, again until it is handed it, and plays
-//   nothing before: its keys wait. Not handed it within a second, it plays
-//   its own game.
+//   nothing before: its keys wait, played on a game of its own, dropped on a
+//   kept one. Not handed it within a second, it plays its own game; a
+//   handover that comes later still brings the kept game back, paused.
 // - A board's first claim heard makes it the owner, and hands it the game
 //   kept, if any. The handover names the board, so a drawing meant for
 //   another hands it nothing. A claim again from a board heard before changes

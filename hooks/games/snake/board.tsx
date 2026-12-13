@@ -92,7 +92,12 @@ type Local = {
    * enough. Till then it claims it, and plays nothing.
    */
   isHanded: boolean
-  /** The board's own keys heard before it played, played once it does. */
+  /** Whether it took up the handover that names it: one that comes late still counts. */
+  isTakenUp: boolean
+  /**
+   * The board's own keys heard before it played, played once it does on a
+   * game of its own; dropped when it is handed a kept game, never seen then.
+   */
   waiting: string[]
   /** The best score of the games this board finished. */
   best: number
@@ -160,18 +165,25 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       keySeq: newestSeq(props.keys),
       id: Math.random().toString(36).slice(2, 10),
       isHanded: false,
+      isTakenUp: false,
       waiting: [],
       best: 0,
     }
     surface.setState(local)
     claim(surface, local)
     startClock(surface)
-  } else if (!local.isHanded) {
-    // The game kept, handed to this board: taken up paused, once. A handover
-    // that names another board (an older drawing's) hands it nothing.
+  } else if (!local.isTakenUp) {
+    // The game kept, handed to this board: taken up paused, once, even after
+    // the board gave up waiting. A handover that names another board (an
+    // older drawing's) hands it nothing. Keys pressed while it waited were
+    // meant for a game the player did not see: a kept game drops them.
     const handover = handedTo(local.id, props.handover)
-    if (handover) {
-      local = { ...local, game: handover.saved ? pause(handover.saved) : local.game, isHanded: true }
+    if (handover?.saved) {
+      const game = pause(handover.saved)
+      local = { ...local, game, isHanded: true, isTakenUp: true, waiting: [], keySeq: newestSeq(props.keys) }
+      surface.setState(local)
+    } else if (handover) {
+      local = { ...local, isHanded: true, isTakenUp: true }
       surface.setState(local)
     }
   }

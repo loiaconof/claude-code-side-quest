@@ -81,7 +81,7 @@ function standIn() {
 }
 
 describe('the board and the game kept', () => {
-  test('a board not handed the game yet plays nothing, and claims it again; handed it, it plays the keys that waited', () => {
+  test('a board not handed the game yet plays nothing, and claims it again; handed a kept game, it drops the keys that waited', () => {
     const board = standIn()
     board.draw(PROPS)
     expect(board.posts.map(post => post.type)).toEqual(['claim'])
@@ -97,10 +97,16 @@ describe('the board and the game kept', () => {
     board.advance(50)
     expect(board.posts.map(post => post.type)).toEqual(['claim', 'claim'])
 
-    // Handed a game, it takes it up paused; the keys that waited resume it.
+    // Handed a kept game, it takes it up paused: the keys that waited were
+    // meant for a game the player did not see. A key now resumes it.
     const saved: SnakeGame = { ...newGame(19, 16, () => 0), score: 3, status: 'playing' }
-    board.hand(saved, { ...PROPS, keys: heard([], 'down') })
+    const keys = heard([], 'down')
+    board.hand(saved, { ...PROPS, keys })
     expect(board.game().score).toBe(3)
+    expect(board.game().status).toBe('paused')
+    board.draw({ ...PROPS, keys, handover: { to: board.id(), saved } })
+    expect(board.game().status).toBe('paused')
+    board.key('down')
     expect(board.game().status).toBe('playing')
     expect(board.posts.at(-1)).toMatchObject({ type: 'game', by: board.id() })
 
@@ -132,6 +138,19 @@ describe('the board and the game kept', () => {
     const count = board.posts.filter(post => post.type === 'claim').length
     board.advance(1000)
     expect(board.posts.filter(post => post.type === 'claim').length).toBe(count)
+  })
+
+  test('a handover that comes after the board gave up waiting still brings the kept game back, paused', () => {
+    const board = standIn()
+    board.draw(PROPS)
+    board.advance(1000)
+    board.draw(PROPS)
+    board.key('down')
+    expect(board.game().status).toBe('playing')
+
+    board.hand({ ...newGame(19, 16, () => 0), score: 7, status: 'playing' })
+    expect(board.game().score).toBe(7)
+    expect(board.game().status).toBe('paused')
   })
 
   test('a handover meant for another board hands this one nothing', () => {
