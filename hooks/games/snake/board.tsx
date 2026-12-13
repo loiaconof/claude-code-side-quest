@@ -1,7 +1,9 @@
 // The Snake board: a `Client` surface module. It runs on the drawing thread
 // with its own state, clock and keys, so the snake moves and turns without a
 // round trip through the hooks module. It reaches the hooks module only by
-// `surface.post` (see SnakeMessage).
+// `surface.post` (see SnakeMessage). It posts the game each time it changes:
+// the hooks module keeps it, so a board drawn anew (the pane moved beside or
+// under the chat, or closed and opened) takes it up again, paused.
 //
 // Keys reach it two ways. Its own `onKey`, once it holds the focus (a click,
 // or on the desktop `$.ui.focus`). And `keys` in its props: on the terminal a
@@ -55,10 +57,22 @@ export type BoardProps = {
   isCramped: boolean
   /** The newest keys the pane heard for the board; it takes those it has not seen. */
   keys: SnakeKeys
+  /** The game a board left, newest first: a new board takes it up, paused. */
+  saved?: SavedGame
 }
 
-/** What the board posts to the hooks module. */
-export type SnakeMessage = { type: 'menu' } | { type: 'score'; score: number }
+/**
+ * A game as a board posted it. `seq` counts the posts, so the newest is known:
+ * a pane opened again can draw from an older drawing, whose props hand a new
+ * board a game since played on.
+ */
+export type SavedGame = { game: SnakeGame; seq: number }
+
+/**
+ * What the board posts to the hooks module: back to the menu, or the game as
+ * it is now, to keep, its score the best when it is over.
+ */
+export type SnakeMessage = { type: 'menu' } | ({ type: 'game' } & SavedGame)
 
 type Local = {
   game: SnakeGame
@@ -68,6 +82,10 @@ type Local = {
   isLit: boolean
   /** The `seq` of the newest pane key taken. */
   keySeq: number
+  /** Set once M asked for the menu: the game is posted no more. */
+  isLeaving?: boolean
+  /** The `seq` of the game as last posted or taken up. */
+  seq: number
 }
 
 /** How often the frame clock ticks; a step takes a few ticks. */
@@ -116,20 +134,27 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
 
   if (local === undefined) {
     local = {
-      game: startGame(props),
+      game: props.saved ? pause(props.saved.game) : startGame(props),
       isPaneFocused: props.isPaneFocused,
       isLit: true,
       // Keys heard before this board was drawn belong to an earlier one.
       keySeq: newestSeq(props.keys),
+      seq: props.saved?.seq ?? 0,
     }
-    surface.setState(local)
+    local = commit(surface, local)
     startClock(surface)
-  } else if (local.isPaneFocused !== props.isPaneFocused) {
+  } else if (props.saved && props.saved.seq > local.seq) {
+    // A newer game than this board's own: it started from an older drawing's
+    // props. Take the newer one up, paused; the hooks module has it already.
+    local = { ...local, game: pause(props.saved.game), seq: props.saved.seq }
+    surface.setState(local)
+  }
+  if (local.isPaneFocused !== props.isPaneFocused) {
     // The pane lost the keyboard (Esc, a click on the chat): stop the snake
     // so it does not crash while nobody can steer it.
     const game = props.isPaneFocused ? local.game : pause(local.game)
     local = { ...local, game, isPaneFocused: props.isPaneFocused }
-    surface.setState(local)
+    local = commit(surface, local)
   }
 
   const { isCramped } = props
@@ -144,12 +169,12 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
     const game = pause(resized ?? local.game)
     if (game !== local.game) {
       local = { ...local, game }
-      surface.setState(local)
+      local = commit(surface, local)
     }
   } else if (isCramped && local.game.status === 'playing') {
     // The cabinet no longer fits: stop the snake until it does.
     local = { ...local, game: pause(local.game) }
-    surface.setState(local)
+    local = commit(surface, local)
   }
 
   // While the game cannot be seen, the keys do nothing, but N may start anew.
@@ -160,7 +185,7 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
   if (fresh.length > 0) {
     const game = fresh.reduce((sum, one) => keyFor(sum, one.key) ?? sum, local.game)
     local = { ...local, game, keySeq: newestSeq(fresh) }
-    surface.setState(local)
+    local = commit(surface, local)
   }
 
   surface.onKey(event => {
@@ -168,11 +193,13 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
     if (!current || event.ctrl || event.meta) return
 
     if (event.key === 'm') {
+      // A post in the same frame would replace this one: post no game after it.
+      surface.setState({ ...current, isLeaving: true })
       surface.post({ type: 'menu' } satisfies SnakeMessage)
       return
     }
     const game = keyFor(current.game, event.key)
-    if (game) surface.setState({ ...current, game })
+    if (game) commit(surface, { ...current, game })
   })
 
   const { game, isLit } = local
@@ -250,6 +277,20 @@ function roomFor(game: SnakeGame): Need {
   }
 }
 
+/**
+ * Sets the board's state, and posts the game when it changed, numbered on,
+ * for the hooks module to keep: a board drawn anew starts with empty state.
+ * Returns the state set.
+ */
+function commit(surface: ClientSurface<Local>, next: Local): Local {
+  const isChanged = next.game !== surface.state?.game && !next.isLeaving
+  const kept = isChanged ? { ...next, seq: Math.max(next.seq, surface.state?.seq ?? 0) + 1 } : next
+  surface.setState(kept)
+  if (isChanged) surface.post({ type: 'game', game: kept.game, seq: kept.seq } satisfies SnakeMessage)
+
+  return kept
+}
+
 /** The bottom border: what to press now, blinking where it asks for a key. */
 function bottomBorder(cabinet: Cabinet, status: SnakeStatus, isLit: boolean): Row {
   const prompt = PROMPTS[status]
@@ -297,11 +338,11 @@ function startClock(surface: ClientSurface<Local>) {
       // Rest lit with nobody looking, or when the viewer asked for less motion.
       const rests = surface.isMotionReduced || !surface.isWindowFocused
       const isLit = rests || !local.isLit
-      if (isLit !== local.isLit) surface.setState({ ...local, isLit })
+      if (isLit !== local.isLit) commit(surface, { ...local, isLit })
       return
     }
     if (!surface.isWindowFocused) {
-      surface.setState({ ...local, game: pause(local.game) })
+      commit(surface, { ...local, game: pause(local.game) })
       return
     }
 
@@ -309,11 +350,7 @@ function startClock(surface: ClientSurface<Local>) {
     if (waited < stepInterval(local.game.score)) return
     waited = 0
 
-    const game = step(local.game, Math.random)
-    surface.setState({ ...local, game, isLit: true })
-    if (game.status === 'over' || game.status === 'won') {
-      surface.post({ type: 'score', score: game.score } satisfies SnakeMessage)
-    }
+    commit(surface, { ...local, game: step(local.game, Math.random), isLit: true })
   })
 }
 

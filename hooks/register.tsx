@@ -20,9 +20,10 @@ import {
 import type { Cabinet, DeckKey, MenuGame, Row } from './cabinet'
 import { GAMES } from './games/index'
 import type { GameManifest } from './games/index'
-import type { BoardProps, SnakeMessage } from './games/snake/board'
+import type { BoardProps, SavedGame, SnakeMessage } from './games/snake/board'
 import { BOARD_KEYS, heard } from './games/snake/keys'
 import { points } from './games/snake/rules'
+import type { SnakeGame } from './games/snake/rules'
 import { drawRow } from './rows'
 import { VERSION } from './version'
 
@@ -46,6 +47,14 @@ let lastPane: PaneSeen | undefined
  * hook no `$` call. Starts over at a reload, until the next drawing.
  */
 let drawnScreen: Screen | undefined
+/**
+ * The Snake game as the board last posted it, for a board drawn anew: when
+ * the pane moves (beside the chat, under it, minimized) or closes and opens
+ * again, its `Client` starts with empty state. Not an atom: it changes every
+ * step, and nothing is drawn from it. Dropped on any other screen, as a game
+ * left for the menu is over; starts over at a reload.
+ */
+let savedSnake: SavedGame | undefined
 /**
  * The too-small screen's blink while the pane draws it: the title's phase,
  * the timer that turns it, and whether a drawing showed it since the last turn.
@@ -101,6 +110,9 @@ export const register: Register = on => {
       focus: true,
       backgroundColor: ARCADE.screen,
     })
+    // Opened again, the pane can show its last drawing first: draw it anew,
+    // so a Snake board takes up the game kept now (see savedSnake).
+    $.ui.invalidate('ui.render')
     // The pane takes the keys only when the prompt is empty: Ctrl+X Tab
     // moves them either way.
     const text = opened.isPlaced
@@ -110,15 +122,22 @@ export const register: Register = on => {
     return { text, isTextDisplayOnly: true }
   })
 
-  // What the Snake board posts: back to the menu, or a finished game's score.
+  // What the Snake board posts: back to the menu, or the game as it is now,
+  // kept for a board drawn anew, its score the best once it is over.
   on('ui.message', async ($, e, next) => {
     if (e.requestId !== PANE || e.element !== SNAKE_BOARD) return next(e)
 
     const message = e.data as SnakeMessage | null
     if (message?.type === 'menu') {
       await update($, screen, () => MENU)
-    } else if (message?.type === 'score' && typeof message.score === 'number') {
-      await update($, snakeBest, best => Math.max(best, message.score))
+    } else if (message?.type === 'game' && isGame(message.game) && typeof message.seq === 'number') {
+      const { game, seq } = message
+      // Kept when newer than the game kept, and while Snake is drawn: a board
+      // on its way out can post after the menu is.
+      if (drawnScreen === SNAKE && seq > (savedSnake?.seq ?? -1)) savedSnake = { game, seq }
+      if (game.status === 'over' || game.status === 'won') {
+        await update($, snakeBest, best => Math.max(best, game.score))
+      }
     }
 
     return {}
@@ -164,6 +183,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = elements
     const current = await read($, screen)
     drawnScreen = current
+    if (current !== SNAKE) savedSnake = undefined
     const best = await read($, snakeBest)
     const game = GAMES.find(one => one.id === current)
     const columns = e.props.bodyColumns
@@ -290,6 +310,7 @@ export const register: Register = on => {
         rows,
         isCramped,
         keys: await read($, snakeKeys),
+        ...(savedSnake ? { saved: savedSnake } : {}),
       }
       const board = <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />
       if (isCramped) return centered(board)
@@ -310,6 +331,21 @@ export const register: Register = on => {
 
     return cabinetAround(screenRows, undefined, PLACEHOLDER_KEYS, gameHints(cabinet))
   })
+}
+
+/** Whether a posted game has the shape of one: it crosses from the drawing thread. */
+function isGame(value: unknown): value is SnakeGame {
+  const game = value as Partial<SnakeGame> | null
+  return (
+    typeof game === 'object' &&
+    game !== null &&
+    Array.isArray(game.body) &&
+    game.body.length > 0 &&
+    typeof game.width === 'number' &&
+    typeof game.height === 'number' &&
+    typeof game.score === 'number' &&
+    typeof game.status === 'string'
+  )
 }
 
 /** A game as the menu lists it: its high score where it keeps one, SOON where it is not written yet. */
