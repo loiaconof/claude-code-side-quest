@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderElement } from 'claude-code'
+import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code'
 
 import type { Screen, SnakeBest, SnakeKeys } from '../types'
-import { ARCADE, scoreText } from './arcade'
+import { ARCADE, BLINK_MS, scoreText } from './arcade'
 import {
   cabinetFor,
   deckRows,
@@ -46,6 +46,19 @@ let lastPane: PaneSeen | undefined
  * hook no `$` call. Starts over at a reload, until the next drawing.
  */
 let drawnScreen: Screen | undefined
+/**
+ * The too-small screen's blink while the pane draws it: the title's phase,
+ * the timer that turns it, and whether a drawing showed it since the last turn.
+ */
+let isLit = true
+let blinkTimer: Timer | undefined
+let isBlinkSeen = false
+
+const stopBlink = () => {
+  blinkTimer?.cancel()
+  blinkTimer = undefined
+  isLit = true
+}
 
 // Which screen the pane shows. Bump the `shape` tag whenever the meaning of
 // the value changes: a value stored by an earlier version is then ignored
@@ -163,7 +176,9 @@ export const register: Register = on => {
     // cabinet is drawn whatever it says.
     const isCellular = e.surface === 'terminal' || e.surface === 'desktop'
     const canDrawBoard = isCellular && 'Client' in elements
-    const isCramped = isCellular && isTooSmall(columns, rows)
+    // A minimized pane on the desktop (`widget`) is small on purpose: no
+    // advice to make it bigger there.
+    const isCramped = isCellular && e.props.placement !== 'widget' && isTooSmall(columns, rows)
 
     const pick = async (id: string) => {
       await update($, screen, () => id)
@@ -220,12 +235,23 @@ export const register: Register = on => {
     // Too small for the cabinet: say so instead. A Snake board stays drawn and
     // says it itself, so the game it holds is kept, paused.
     if (isCramped && !(game?.id === SNAKE && canDrawBoard)) {
+      // Blink the title as the board's prompts blink. The timer stops at the
+      // next drawing of anything else, or a turn with no drawing at all.
+      isBlinkSeen = true
+      blinkTimer ??= $.clock.every(BLINK_MS, () => {
+        if (!isBlinkSeen) return stopBlink()
+        isBlinkSeen = false
+        isLit = !isLit
+        $.ui.invalidate('ui.render')
+      })
+
       return (
         <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
-          {tooSmallRows(columns, rows, VERSION).map(draw)}
+          {tooSmallRows(columns, rows, VERSION, isLit).map(draw)}
         </Box>
       )
     }
+    stopBlink()
 
     if (!game) {
       const lastHotkey = Math.min(GAMES.length, 9)
@@ -249,6 +275,7 @@ export const register: Register = on => {
         isPaneFocused: e.props.isFocused,
         columns,
         rows,
+        isCramped,
         keys: await read($, snakeKeys),
       }
       const board = <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />

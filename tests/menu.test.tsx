@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'side-quest',
@@ -105,6 +105,30 @@ test('where the size is not counted in cells, the cabinet draws whatever it says
     expect(await ui.find({ key: 'game:snake' })).toBeDefined()
     await ui.unmount()
   }
+})
+
+test('the too-small title blinks by its color, as the board\'s prompts do', async ($, on) => {
+  const clock = mock.clock(on)
+  const ui = await $.ui.mount({ ...PANE, props: atRows(6), surface: 'terminal' })
+  const title = async () => (await ui.find({ type: 'Text', text: /^P A N E {3}T O O {3}S M A L L$/ }))?.props.color
+
+  expect(await title()).toBe('#ffe600')
+  await clock.advance(500)
+  expect(await title()).toBe('#2a2a40')
+  await clock.advance(500)
+  expect(await title()).toBe('#ffe600')
+
+  await ui.redraw(PANE.props)
+  expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a minimized pane on the desktop is small on purpose: no too-small screen there', async $ => {
+  const ui = await $.ui.mount({ ...PANE, props: { ...atRows(6), placement: 'widget' }, surface: 'desktop' })
+
+  expect(await ui.find({ type: 'Text', text: /T O O|TOO SMALL/ })).toBeUndefined()
+  expect(await ui.find({ key: 'game:snake' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('/side-quest opens the pane', async ($, on) => {

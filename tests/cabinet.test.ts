@@ -18,6 +18,7 @@ import {
   screenTop,
   seg,
   tooSmallRows,
+  tooSmallScreen,
 } from '../hooks/cabinet'
 import type { Cabinet, DeckKey, MenuGame, Row } from '../hooks/cabinet'
 
@@ -324,5 +325,22 @@ describe('a pane too small for the cabinet', () => {
       }
     }
     expect(tooSmallRows(0, 5, VERSION)).toEqual([])
+  })
+})
+
+describe('a game too big for the pane', () => {
+  test('the screen says so inside the cabinet, with the size it needs and the pane\'s now', () => {
+    const cabinet = cabinetFor(24, 10)
+    const screen = tooSmallScreen(cabinet, 24, 10, { columns: 30, rows: 12 }, { full: 'SNAKE TOO LONG', short: 'TOO LONG' })
+
+    expect(screen).toHaveLength(cabinet.screenRows)
+    expect(screen.every(row => rowWidth(row) === cabinet.width)).toBe(true)
+    expect(screen.map(text).map(row => row.slice(1, -1).trim()).filter(Boolean)).toEqual([
+      'SNAKE TOO LONG',
+      'NEED 30×12',
+      'NOW 24×10',
+      'MAKE THE WINDOW',
+      'BIGGER',
+    ])
   })
 })

@@ -151,15 +151,13 @@ export function step(game: SnakeGame, random: Random): SnakeGame {
  * not started yet starts over at the new size. Otherwise the snake and the
  * food keep their places, moved in as little as it takes to fit, and food
  * that would land outside or on the snake is placed again. Undefined when
- * the snake no longer fits.
+ * the snake does not fit (see `span`).
  */
 export function resize(game: SnakeGame, width: number, height: number, random: Random): SnakeGame | undefined {
   if (game.width === width && game.height === height) return game
   if (game.status === 'ready') return newGame(width, height, random)
 
-  const xs = game.body.map(cell => cell.x)
-  const ys = game.body.map(cell => cell.y)
-  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const { minX, maxX, minY, maxY } = bounds(game.body)
   if (maxX - minX >= width || maxY - minY >= height) return undefined
 
   // The least shift that brings the snake inside: none where it already is.
@@ -177,6 +175,20 @@ export function resize(game: SnakeGame, width: number, height: number, random: R
   const food = isFoodKept ? moved : game.status === 'won' ? undefined : placeFood(width, height, body, random)
 
   return { ...game, width, height, body, food }
+}
+
+/** How many cells across and down the snake spans: the smallest board it fits. */
+export function span(game: SnakeGame): { width: number; height: number } {
+  const { minX, maxX, minY, maxY } = bounds(game.body)
+
+  return { width: maxX - minX + 1, height: maxY - minY + 1 }
+}
+
+function bounds(body: readonly Cell[]) {
+  const xs = body.map(cell => cell.x)
+  const ys = body.map(cell => cell.y)
+
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
 }
 
 /** The board as rows of cells, top row first. */

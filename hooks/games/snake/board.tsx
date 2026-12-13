@@ -14,18 +14,32 @@
 //
 // When the pane is too small for the cabinet the pane draws nothing else, and
 // the board shows the too-small screen in place of the game, which it keeps,
-// paused. When the pane changes size the playfield is fitted to it again.
+// paused. When the pane changes size the playfield is fitted to it again; a
+// snake too long for the new playfield waits, paused, with its screen saying
+// so, until the pane grows back or N starts a new game.
 
 import type { ClientModule, ClientSurface } from 'claude-code'
 
 import type { SnakeKeys } from '../../../types'
 import { ARCADE, BLINK_MS, center, marquee, scoreText } from '../../arcade'
-import { CELL_COLUMNS, cabinetFor, hint, isTooSmall, scoresTop, screenBottom, seg, tooSmallRows } from '../../cabinet'
-import type { Cabinet, Row } from '../../cabinet'
+import {
+  CELL_COLUMNS,
+  CHROME_ROWS,
+  MIN_COLUMNS,
+  MIN_ROWS,
+  cabinetFor,
+  hint,
+  scoresTop,
+  screenBottom,
+  seg,
+  tooSmallRows,
+  tooSmallScreen,
+} from '../../cabinet'
+import type { Cabinet, Need, Row } from '../../cabinet'
 import { drawRow } from '../../rows'
 import { VERSION } from '../../version'
 import { newestSeq, unseen } from './keys'
-import { cells, newGame, pause, points, resize, steer, step, stepInterval, togglePause } from './rules'
+import { cells, newGame, pause, points, resize, span, steer, step, stepInterval, togglePause } from './rules'
 import type { CellKind, Direction, SnakeGame, SnakeStatus } from './rules'
 
 /** What the pane hands the board. */
@@ -37,6 +51,8 @@ export type BoardProps = {
   /** The pane body's size, which the cabinet and the board are fitted to. */
   columns: number
   rows: number
+  /** Whether the pane is too small for the cabinet: the board then says so in its place. */
+  isCramped: boolean
   /** The newest keys the pane heard for the board; it takes those it has not seen. */
   keys: SnakeKeys
 }
@@ -116,21 +132,33 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
     surface.setState(local)
   }
 
-  const isCramped = isTooSmall(props.columns, props.rows)
+  const { isCramped } = props
   const cabinet = cabinetFor(props.columns, props.rows)
-  if (isCramped && local.game.status === 'playing') {
+  // A new size: fit the playfield to it. A snake that does not fit waits.
+  let isTooLong = false
+  if (!isCramped && (local.game.width !== cabinet.cells || local.game.height !== cabinet.screenRows)) {
+    const resized = resize(local.game, cabinet.cells, cabinet.screenRows, Math.random)
+    isTooLong = resized === undefined
+    // Paused, so nobody crashes into a wall that moved. A snake that waits
+    // leaves the state as it is: setting it draws again, and it would wait again.
+    const game = pause(resized ?? local.game)
+    if (game !== local.game) {
+      local = { ...local, game }
+      surface.setState(local)
+    }
+  } else if (isCramped && local.game.status === 'playing') {
     // The cabinet no longer fits: stop the snake until it does.
     local = { ...local, game: pause(local.game) }
     surface.setState(local)
-  } else if (!isCramped && (local.game.width !== cabinet.cells || local.game.height !== cabinet.screenRows)) {
-    local = { ...local, game: fitted(local.game, cabinet, surface) }
-    surface.setState(local)
   }
+
+  // While the game cannot be seen, the keys do nothing, but N may start anew.
+  const keyFor = (game: SnakeGame, key: string) =>
+    isCramped || (isTooLong && key !== 'n') ? undefined : press(game, key, props)
 
   const fresh = unseen(props.keys, local.keySeq)
   if (fresh.length > 0) {
-    // Too small to see the game, the keys are taken and do nothing.
-    const game = isCramped ? local.game : fresh.reduce((sum, one) => press(sum, one.key, props) ?? sum, local.game)
+    const game = fresh.reduce((sum, one) => keyFor(sum, one.key) ?? sum, local.game)
     local = { ...local, game, keySeq: newestSeq(fresh) }
     surface.setState(local)
   }
@@ -143,8 +171,7 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       surface.post({ type: 'menu' } satisfies SnakeMessage)
       return
     }
-    if (isCramped) return
-    const game = press(current.game, event.key, props)
+    const game = keyFor(current.game, event.key)
     if (game) surface.setState({ ...current, game })
   })
 
@@ -157,6 +184,24 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
     )
   }
 
+  const scores = scoresTop(
+    cabinet,
+    'Snake',
+    scoreText(points(game.score)),
+    scoreText(points(Math.max(props.best, game.score))),
+  )
+  if (isTooLong) {
+    return (
+      <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+        {drawRow(Text, scores)}
+        {tooSmallScreen(cabinet, props.columns, props.rows, roomFor(game), TOO_LONG, isLit).map(row =>
+          drawRow(Text, row),
+        )}
+        {drawRow(Text, screenBottom(cabinet, [seg('N TO START OVER', ARCADE.text)], [seg('N: NEW GAME', ARCADE.text)]))}
+      </Box>
+    )
+  }
+
   const inner = game.width * CELL_COLUMNS
   const overlay = OVERLAY[game.status]
   const overlayRow = Math.max(0, Math.floor(game.height / 2) - 2)
@@ -164,15 +209,7 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
 
   return (
     <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
-      {drawRow(
-        Text,
-        scoresTop(
-          cabinet,
-          'Snake',
-          scoreText(points(game.score)),
-          scoreText(points(Math.max(props.best, game.score))),
-        ),
-      )}
+      {drawRow(Text, scores)}
       {cells(game).map((row, y) => {
         const ground = y % 2 === 0 ? ARCADE.screen : ARCADE.scanline
 
@@ -197,18 +234,20 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
 
 export default SnakeBoard
 
+/** What the screen says when the snake in play does not fit the playfield. */
+const TOO_LONG = { full: 'SNAKE TOO LONG', short: 'TOO LONG' }
+
 /**
- * The game fitted to the cabinet's screen after the pane changed size: a
- * game in play pauses, so nobody crashes into a wall that moved. A snake too
- * long for the new playfield ends its game, its score kept, and a new one waits.
+ * The smallest pane the snake in play fits: its span in cells between the
+ * walls, and tier S's three border rows around it.
  */
-function fitted(game: SnakeGame, cabinet: Cabinet, surface: ClientSurface<Local>): SnakeGame {
-  const resized = resize(game, cabinet.cells, cabinet.screenRows, Math.random)
-  if (resized) return pause(resized)
+function roomFor(game: SnakeGame): Need {
+  const { width, height } = span(game)
 
-  if (game.score > 0) surface.post({ type: 'score', score: game.score } satisfies SnakeMessage)
-
-  return newGame(cabinet.cells, cabinet.screenRows, Math.random)
+  return {
+    columns: Math.max(MIN_COLUMNS, width * CELL_COLUMNS + 2),
+    rows: Math.max(MIN_ROWS, height + CHROME_ROWS.S),
+  }
 }
 
 /** The bottom border: what to press now, blinking where it asks for a key. */

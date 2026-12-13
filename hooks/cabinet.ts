@@ -655,6 +655,14 @@ export const MIN_ROWS = MIN_SCREEN_ROWS + CHROME_ROWS.S
 /** Whether the cabinet does not fit a pane this size. */
 export const isTooSmall = (columns: number, rows: number) => columns < MIN_COLUMNS || rows < MIN_ROWS
 
+/** A pane size something needs, in columns and rows. */
+export type Need = { readonly columns: number; readonly rows: number }
+/** What a too-small screen says it is: in full, and where that does not fit. */
+export type Titles = { readonly full: string; readonly short: string }
+
+const CABINET_NEED: Need = { columns: MIN_COLUMNS, rows: MIN_ROWS }
+const PANE_TOO_SMALL: Titles = { full: 'PANE TOO SMALL', short: 'TOO SMALL' }
+
 /** `row` centered in `width` columns, the spare column on the right. */
 function centered(width: number, row: Row): Row {
   const kept = cut(row, width)
@@ -687,27 +695,35 @@ const within = (rows: Row[], columns: number): Row[] | undefined =>
   rows.every(row => rowWidth(row) <= columns) ? rows : undefined
 
 /**
- * The words of the too-small screen for a pane `columns` by `rows`, as groups
+ * The words of a too-small screen for a pane `columns` by `rows`, as groups
  * of lines at most `width` wide, richest first: the title, the size it needs
  * and has, what to do.
  */
-function tooSmallWords(columns: number, rows: number, width: number, isLit: boolean, isBare: boolean) {
-  const isNarrow = columns < MIN_COLUMNS
-  const isShort = rows < MIN_ROWS
+function tooSmallWords(
+  columns: number,
+  rows: number,
+  width: number,
+  isLit: boolean,
+  isBare: boolean,
+  needed: Need = CABINET_NEED,
+  titleTexts: Titles = PANE_TOO_SMALL,
+) {
+  const isNarrow = columns < needed.columns
+  const isShort = rows < needed.rows
   const titleColor = isLit ? ARCADE.title : ARCADE.unlit
-  const need: Row = [seg('NEED', ARCADE.dim), seg(` ${MIN_COLUMNS}×${MIN_ROWS}`, ARCADE.text)]
+  const need: Row = [seg('NEED', ARCADE.dim), seg(` ${needed.columns}×${needed.rows}`, ARCADE.text)]
   const side = (value: number, isMissing: boolean) =>
     isMissing ? seg(String(value), ARCADE.danger, true) : seg(String(value), ARCADE.text)
   const now: Row = [seg('NOW ', ARCADE.dim), side(columns, isNarrow), seg('×', ARCADE.text), side(rows, isShort)]
   const advice = `MAKE THE WINDOW ${isNarrow && isShort ? 'BIGGER' : isNarrow ? 'WIDER' : 'TALLER'}`
 
-  const spacedTitle = spaced('PANE TOO SMALL')
+  const spacedTitle = spaced(titleTexts.full)
   const titles = {
     full:
       spacedTitle.length <= width
         ? [[seg(spacedTitle, titleColor, true)]]
-        : painted(wrap('PANE TOO SMALL', width), titleColor, true),
-    short: painted(wrap('TOO SMALL', width), titleColor, true),
+        : painted(wrap(titleTexts.full, width), titleColor, true),
+    short: painted(wrap(titleTexts.short, width), titleColor, true),
   }
   const infos = {
     now: within([[...need, seg(' · ', ARCADE.dim), ...now]], width) ?? within([need, now], width),
@@ -813,4 +829,32 @@ export function tooSmallRows(columns: number, rows: number, version: string, isL
     .find(one => one.length <= rows) ?? [[seg('SMALL', titleColor, true)]]
 
   return fill(lines, rows, line => centered(columns, line), blankRow)
+}
+
+/**
+ * A game's screen when the pane holds the cabinet but not what the game has
+ * in play: `cabinet.screenRows` rows inside the walls, centered top to
+ * bottom, saying so as the too-small screen does, with the size `need`s and
+ * the pane's size now, `columns` by `rows`.
+ */
+export function tooSmallScreen(
+  cabinet: Cabinet,
+  columns: number,
+  rows: number,
+  need: Need,
+  titles: Titles,
+  isLit = true,
+): Row[] {
+  const { width, inner, screenRows } = cabinet
+  const lines = tooSmallWords(columns, rows, inner - 2, isLit, false, need, titles)
+    .flatMap(spacings)
+    .find(one => one.length <= screenRows) ?? [[seg(titles.short, isLit ? ARCADE.title : ARCADE.unlit, true)]]
+  const above = Math.floor((screenRows - lines.length) / 2)
+  const blank = walled(width)
+
+  return [
+    ...Array.from({ length: above }, () => blank),
+    ...lines.map(line => walled(width, line, 'center')),
+    ...Array.from({ length: screenRows - lines.length - above }, () => blank),
+  ]
 }
