@@ -219,18 +219,35 @@ export const register: Register = on => {
       )
     }
 
+    // The cabinet stops growing at its largest size: in a bigger pane it sits
+    // in the middle, the room it leaves split on both sides. Across on every
+    // surface; down where the pane counts its height in rows of cells.
+    const centered = (content: RenderElement) => (
+      <Box
+        flexDirection="column"
+        alignItems="center"
+        justifyContent="center"
+        mono
+        backgroundColor={ARCADE.screen}
+        {...(isCellular ? { minHeight: rows } : {})}
+      >
+        {content}
+      </Box>
+    )
+
     const cabinetAround = (
       screenRows: Row[] | undefined,
       board: RenderElement | undefined,
       keys: DeckKey[],
       hints: Row[],
-    ) => (
-      <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
-        {marqueeRows(cabinet).map(draw)}
-        {screenRows ? screenRows.map(draw) : board}
-        {deckRows(cabinet, keys, hints, VERSION).map(draw)}
-      </Box>
-    )
+    ) =>
+      centered(
+        <Box flexDirection="column">
+          {marqueeRows(cabinet).map(draw)}
+          {screenRows ? screenRows.map(draw) : board}
+          {deckRows(cabinet, keys, hints, VERSION).map(draw)}
+        </Box>,
+      )
 
     // Too small for the cabinet: say so instead. A Snake board stays drawn and
     // says it itself, so the game it holds is kept, paused.
@@ -245,11 +262,7 @@ export const register: Register = on => {
         $.ui.invalidate('ui.render')
       })
 
-      return (
-        <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
-          {tooSmallRows(columns, rows, VERSION, isLit).map(draw)}
-        </Box>
-      )
+      return centered(<Box flexDirection="column">{tooSmallRows(columns, rows, VERSION, isLit).map(draw)}</Box>)
     }
     stopBlink()
 
@@ -279,13 +292,7 @@ export const register: Register = on => {
         keys: await read($, snakeKeys),
       }
       const board = <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />
-      if (isCramped) {
-        return (
-          <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
-            {board}
-          </Box>
-        )
-      }
+      if (isCramped) return centered(board)
 
       return cabinetAround(undefined, board, SNAKE_KEYS, gameHints(cabinet, 'ARROWS MOVE'))
     }

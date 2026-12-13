@@ -107,6 +107,28 @@ test('where the size is not counted in cells, the cabinet draws whatever it says
   }
 })
 
+test('in a bigger pane the cabinet sits in the middle: across everywhere, down where rows are cells', async $ => {
+  const wide = { ...atRows(50), bodyColumns: 96 }
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, props: wide, surface })
+    const root = (await ui.drawn()) as unknown as { props: Record<string, unknown> }
+    expect(root.props).toMatchObject({ alignItems: 'center', justifyContent: 'center', minHeight: 50 })
+
+    await ui.press({ key: 'game:snake' })
+    const board = (await ui.drawn()) as unknown as { props: Record<string, unknown> }
+    expect(board.props).toMatchObject({ alignItems: 'center', minHeight: 50 })
+    await ui.press({ key: 'back' })
+    await ui.unmount()
+  }
+  for (const surface of ['vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, props: wide, surface })
+    const root = (await ui.drawn()) as unknown as { props: Record<string, unknown> }
+    expect(root.props.alignItems).toBe('center')
+    expect(root.props.minHeight).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
 test('the too-small title blinks by its color, as the board\'s prompts do', async ($, on) => {
   const clock = mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, props: atRows(6), surface: 'terminal' })
