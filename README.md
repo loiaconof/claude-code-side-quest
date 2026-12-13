@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/loiaconof/claude-code-side-quest)](https://github.com/loiaconof/claude-code-side-quest/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Arcade games in a pane beside the chat, for the minutes while Claude works. Side Quest is a Claude Code mod. Its pane looks like an arcade cabinet: neon on a dark screen, a marquee, five-digit scores. The game pauses on its own when you go back to the prompt.
+Arcade games in a pane beside the chat, for the minutes while Claude works. Side Quest is a Claude Code mod. Its pane looks like a vector arcade cabinet: neon lines on a dark screen, a marquee, a control deck, five-digit scores. The cabinet grows with the pane: a short one keeps just the screen, a tall one adds the deck, the coin door and a logo. The game pauses on its own when you go back to the prompt.
 
 ![Side Quest: Snake played in a pane beside the Claude Code chat](docs/demo.gif)
 
@@ -35,6 +35,7 @@ To update: `claude plugin update side-quest`, then `/reload-plugins`.
 - Claude Code 2.1.275 or later (developed and tested on 2.1.346).
 - To see the pane **beside** the chat, the terminal needs the fullscreen layout and at least 110 columns. Otherwise the pane opens above the prompt.
 - Snake plays in the terminal and in the desktop app. Other surfaces show the menu only.
+- The pane needs at least 18 columns and 8 rows. A smaller one says so, and a game in play waits, paused, until it grows back. So does a snake grown too long for a smaller pane.
 
 ## Usage
 

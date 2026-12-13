@@ -1,5 +1,6 @@
-// The arcade cabinet look that every screen of the pane shares: neon on a
-// dark screen, double-line bezels, spaced capitals and zero-padded scores.
+// The arcade look that every screen of the pane shares: a vector cabinet of
+// cyan lines on a dark screen, spaced capitals and zero-padded scores. The
+// cabinet itself is drawn by ./cabinet.ts.
 //
 // The pane's ground is forced dark (see `ARCADE.screen`), so every text sets
 // its own color from this palette: the theme's default colors could be dark
@@ -10,22 +11,24 @@ export const ARCADE = {
   screen: '#07070f',
   /** Every other playfield row, a shade lighter: scanlines. */
   scanline: '#0d0d1a',
-  /** Bezels and frames. */
-  frame: '#00e5ff',
-  /** Titles and high scores. */
+  /** The cabinet's lines, and the keys and labels drawn in them. */
+  line: '#8ff8ff',
+  /** Hints, versions, and what is not ready yet. */
+  dim: '#4fa6b0',
+  /** Names, marquee letters and the keys that act now. */
+  ink: '#ffffff',
+  /** Prompts and the high score's label. */
   title: '#ffe600',
-  /** 1UP, stars, food. */
+  /** 1UP and food. */
   accent: '#ff2e88',
-  /** Ready to play; the snake. */
+  /** The snake. */
   go: '#39ff14',
   /** The snake's head. */
   head: '#d4ff8a',
   /** Game over. */
   danger: '#ff3b30',
-  /** Plain text. */
+  /** Score digits and plain text on the screen. */
   text: '#f0f0ff',
-  /** Hints, and what is not ready yet. */
-  muted: '#8a8ab0',
   /** A blinking text in its off phase: still there, barely lit. */
   unlit: '#2a2a40',
 } as const
@@ -56,11 +59,4 @@ export function marquee(text: string, width: number) {
 /** A score as a cabinet shows it: five digits, zero-padded. */
 export function scoreText(points: number) {
   return String(Math.max(0, Math.floor(points))).padStart(5, '0')
-}
-
-/** The pieces of a double-line bezel `inner` columns wide inside. */
-export function bezel(inner: number) {
-  const edge = '═'.repeat(Math.max(0, inner))
-
-  return { top: `╔${edge}╗`, bottom: `╚${edge}╝`, side: '║' }
 }

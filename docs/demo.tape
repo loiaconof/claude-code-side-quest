@@ -14,15 +14,21 @@
 # usage. Cover them, then look through every frame before committing:
 #
 #   ffmpeg -i docs/demo.raw.gif -filter_complex "[0:v]\
-#   drawbox=x=128:y=77:w=520:h=18:color=0x171717:t=fill,\
-#   drawbox=x=28:y=470:w=620:h=26:color=0x171717:t=fill:enable='gte(t,2.4)',\
-#   drawbox=x=243:y=537:w=405:h=24:color=0x171717:t=fill,\
+#   drawbox=x=128:y=73:w=520:h=18:color=0x171717:t=fill,\
+#   drawbox=x=28:y=584:w=1123:h=19:color=0x171717:t=fill:enable='lt(t,2.18)',\
+#   drawbox=x=28:y=584:w=620:h=19:color=0x171717:t=fill:enable='gte(t,2.18)',\
+#   drawbox=x=352:y=648:w=799:h=18:color=0x171717:t=fill,\
+#   drawbox=x=186:y=666:w=965:h=17:color=0x171717:t=fill,\
 #   split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none" \
 #   docs/demo.gif
 #
 # The boxes fit the window set below: the banner's second line (model and
-# plan), the notices over the prompt once the command has run, and the end
-# of the status line. 0x171717 is vhs's default background.
+# plan); the notices over the prompt, across the window until the pane opens
+# (about 2.2 s in), then on the chat's side; and the status line after the
+# folder's name and after "auto mode on". 0x171717 is vhs's default
+# background. The window is 41 rows tall, so the pane is tall enough for the
+# cabinet's XL tier, logo and all. The IDE connection is off, so the prompt
+# shows no open file.
 
 Output docs/demo.raw.gif
 
@@ -30,7 +36,7 @@ Require claude
 
 Set Shell zsh
 Set Columns 124
-Set Rows 34
+Set Rows 41
 Set FontSize 14
 Set Padding 20
 Set Framerate 24
@@ -38,7 +44,7 @@ Set TypingSpeed 60ms
 
 # Start Claude Code off camera, with the mod loaded from this folder.
 Hide
-Type "export PS1='$ ' CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_HIDE_CWD=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 && clear"
+Type "export PS1='$ ' CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_HIDE_CWD=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 CLAUDE_CODE_AUTO_CONNECT_IDE=false && clear"
 Enter
 Type "claude --plugin-dir ."
 Enter

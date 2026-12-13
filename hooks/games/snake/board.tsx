@@ -8,26 +8,38 @@
 // docked pane hears keys before its `Client` does, so the hooks module passes
 // Snake's keys on (see keys.ts).
 //
-// It is drawn as an arcade cabinet's screen: scores on top, a neon bezel,
-// a playfield with scanlines, and a blinking line under it.
+// It draws the cabinet's screen (see ../../cabinet.ts): the scores in the top
+// border, the playfield with scanlines between the walls, and what to press in
+// the bottom border. The pane draws the rest of the cabinet around it.
+//
+// When the pane is too small for the cabinet the pane draws nothing else, and
+// the board shows the too-small screen in place of the game, which it keeps,
+// paused. When the pane changes size the playfield is fitted to it again; a
+// snake too long for the new playfield waits, paused, with its screen saying
+// so, until the pane grows back or N starts a new game.
 
 import type { ClientModule, ClientSurface } from 'claude-code'
 
 import type { SnakeKeys } from '../../../types'
-import { ARCADE, BLINK_MS, bezel, center, marquee, scoreText } from '../../arcade'
-import { newestSeq, unseen } from './keys'
+import { ARCADE, BLINK_MS, center, marquee, scoreText } from '../../arcade'
 import {
-  boardSize,
-  cells,
   CELL_COLUMNS,
-  newGame,
-  pause,
-  points,
-  steer,
-  step,
-  stepInterval,
-  togglePause,
-} from './rules'
+  CHROME_ROWS,
+  MIN_COLUMNS,
+  MIN_ROWS,
+  cabinetFor,
+  hint,
+  scoresTop,
+  screenBottom,
+  seg,
+  tooSmallRows,
+  tooSmallScreen,
+} from '../../cabinet'
+import type { Cabinet, Need, Row } from '../../cabinet'
+import { drawRow } from '../../rows'
+import { VERSION } from '../../version'
+import { newestSeq, unseen } from './keys'
+import { cells, newGame, pause, points, resize, span, steer, step, stepInterval, togglePause } from './rules'
 import type { CellKind, Direction, SnakeGame, SnakeStatus } from './rules'
 
 /** What the pane hands the board. */
@@ -36,9 +48,11 @@ export type BoardProps = {
   best: number
   /** Whether the pane holds the keyboard. */
   isPaneFocused: boolean
-  /** The pane body's size, which the board is fitted to. */
+  /** The pane body's size, which the cabinet and the board are fitted to. */
   columns: number
   rows: number
+  /** Whether the pane is too small for the cabinet: the board then says so in its place. */
+  isCramped: boolean
   /** The newest keys the pane heard for the board; it takes those it has not seen. */
   keys: SnakeKeys
 }
@@ -78,18 +92,20 @@ const OVERLAY: Readonly<Partial<Record<SnakeStatus, { text: string; color: strin
   won: { text: 'You win!', color: ARCADE.go },
 }
 
-// The line under the playfield. Each fits a pane about 40 columns wide on one
-// row: the board's height counts one row for it (ROWS_AROUND in rules.ts).
-const STATUS: Readonly<Record<SnakeStatus, { text: string; color: string; blinks: boolean }>> = {
-  ready: { text: 'PRESS AN ARROW TO START', color: ARCADE.title, blinks: true },
-  playing: { text: 'P PAUSE  M MENU  ESC CHAT', color: ARCADE.muted, blinks: false },
-  paused: { text: 'P OR ARROW TO RESUME', color: ARCADE.text, blinks: false },
-  over: { text: 'PRESS N TO CONTINUE', color: ARCADE.title, blinks: true },
-  won: { text: 'PRESS N TO PLAY AGAIN', color: ARCADE.title, blinks: true },
+/**
+ * What the bottom border says while the snake is not moving, longest first:
+ * the border takes the first that fits. Playing, it shows the keys in tier S
+ * and nothing in the others, whose deck shows them.
+ */
+const PROMPTS: Readonly<Partial<Record<SnakeStatus, { texts: string[]; color: string; blinks: boolean }>>> = {
+  ready: { texts: ['PRESS AN ARROW TO START', 'ARROW TO START'], color: ARCADE.title, blinks: true },
+  paused: { texts: ['P OR ARROW TO RESUME', 'P TO RESUME'], color: ARCADE.text, blinks: false },
+  over: { texts: ['PRESS N TO CONTINUE', 'N TO CONTINUE'], color: ARCADE.title, blinks: true },
+  won: { texts: ['PRESS N TO PLAY AGAIN', 'N: NEW GAME'], color: ARCADE.title, blinks: true },
 }
 
 const startGame = (props: BoardProps) => {
-  const { width, height } = boardSize(props.columns, props.rows)
+  const { cells: width, screenRows: height } = cabinetFor(props.columns, props.rows)
 
   return newGame(width, height, Math.random)
 }
@@ -116,9 +132,33 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
     surface.setState(local)
   }
 
+  const { isCramped } = props
+  const cabinet = cabinetFor(props.columns, props.rows)
+  // A new size: fit the playfield to it. A snake that does not fit waits.
+  let isTooLong = false
+  if (!isCramped && (local.game.width !== cabinet.cells || local.game.height !== cabinet.screenRows)) {
+    const resized = resize(local.game, cabinet.cells, cabinet.screenRows, Math.random)
+    isTooLong = resized === undefined
+    // Paused, so nobody crashes into a wall that moved. A snake that waits
+    // leaves the state as it is: setting it draws again, and it would wait again.
+    const game = pause(resized ?? local.game)
+    if (game !== local.game) {
+      local = { ...local, game }
+      surface.setState(local)
+    }
+  } else if (isCramped && local.game.status === 'playing') {
+    // The cabinet no longer fits: stop the snake until it does.
+    local = { ...local, game: pause(local.game) }
+    surface.setState(local)
+  }
+
+  // While the game cannot be seen, the keys do nothing, but N may start anew.
+  const keyFor = (game: SnakeGame, key: string) =>
+    isCramped || (isTooLong && key !== 'n') ? undefined : press(game, key, props)
+
   const fresh = unseen(props.keys, local.keySeq)
   if (fresh.length > 0) {
-    const game = fresh.reduce((sum, one) => press(sum, one.key, props) ?? sum, local.game)
+    const game = fresh.reduce((sum, one) => keyFor(sum, one.key) ?? sum, local.game)
     local = { ...local, game, keySeq: newestSeq(fresh) }
     surface.setState(local)
   }
@@ -131,43 +171,51 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       surface.post({ type: 'menu' } satisfies SnakeMessage)
       return
     }
-    const game = press(current.game, event.key, props)
+    const game = keyFor(current.game, event.key)
     if (game) surface.setState({ ...current, game })
   })
 
   const { game, isLit } = local
+  if (isCramped) {
+    return (
+      <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+        {tooSmallRows(props.columns, props.rows, VERSION, isLit).map(row => drawRow(Text, row))}
+      </Box>
+    )
+  }
+
+  const scores = scoresTop(
+    cabinet,
+    'Snake',
+    scoreText(points(game.score)),
+    scoreText(points(Math.max(props.best, game.score))),
+  )
+  if (isTooLong) {
+    return (
+      <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+        {drawRow(Text, scores)}
+        {tooSmallScreen(cabinet, props.columns, props.rows, roomFor(game), TOO_LONG, isLit).map(row =>
+          drawRow(Text, row),
+        )}
+        {drawRow(Text, screenBottom(cabinet, [seg('N TO START OVER', ARCADE.text)], [seg('N: NEW GAME', ARCADE.text)]))}
+      </Box>
+    )
+  }
+
   const inner = game.width * CELL_COLUMNS
-  const outer = inner + 2
-  const frame = bezel(inner)
-  const score = scoreText(points(game.score))
-  const best = scoreText(points(Math.max(props.best, game.score)))
-  // "1UP 00000" on the left, "HI 00000" on the right.
-  const gap = Math.max(1, outer - `1UP ${score}`.length - `HI ${best}`.length)
   const overlay = OVERLAY[game.status]
   const overlayRow = Math.max(0, Math.floor(game.height / 2) - 2)
-  const status = STATUS[game.status]
-  const statusText = status.text.length < outer ? center(status.text, outer) : status.text
+  const wall = <Text color={ARCADE.line}>│</Text>
 
   return (
     <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
-      <Text>
-        <Text color={ARCADE.accent} bold>
-          1UP
-        </Text>
-        <Text color={ARCADE.text}> {score}</Text>
-        {' '.repeat(gap)}
-        <Text color={ARCADE.title} bold>
-          HI
-        </Text>
-        <Text color={ARCADE.text}> {best}</Text>
-      </Text>
-      <Text color={ARCADE.frame}>{frame.top}</Text>
+      {drawRow(Text, scores)}
       {cells(game).map((row, y) => {
         const ground = y % 2 === 0 ? ARCADE.screen : ARCADE.scanline
 
         return (
           <Text>
-            <Text color={ARCADE.frame}>{frame.side}</Text>
+            {wall}
             {overlay && y === overlayRow ? (
               <Text color={overlay.color} backgroundColor={ground} bold>
                 {center(marquee(overlay.text, inner), inner)}
@@ -175,19 +223,50 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
             ) : (
               runs(row).map(run => drawRun(Text, run, ground, game.status))
             )}
-            <Text color={ARCADE.frame}>{frame.side}</Text>
+            {wall}
           </Text>
         )
       })}
-      <Text color={ARCADE.frame}>{frame.bottom}</Text>
-      <Text color={status.blinks && !isLit ? ARCADE.unlit : status.color} bold={status.blinks}>
-        {statusText}
-      </Text>
+      {drawRow(Text, bottomBorder(cabinet, game.status, isLit))}
     </Box>
   )
 }
 
 export default SnakeBoard
+
+/** What the screen says when the snake in play does not fit the playfield. */
+const TOO_LONG = { full: 'SNAKE TOO LONG', short: 'TOO LONG' }
+
+/**
+ * The smallest pane the snake in play fits: its span in cells between the
+ * walls, and tier S's three border rows around it.
+ */
+function roomFor(game: SnakeGame): Need {
+  const { width, height } = span(game)
+
+  return {
+    columns: Math.max(MIN_COLUMNS, width * CELL_COLUMNS + 2),
+    rows: Math.max(MIN_ROWS, height + CHROME_ROWS.S),
+  }
+}
+
+/** The bottom border: what to press now, blinking where it asks for a key. */
+function bottomBorder(cabinet: Cabinet, status: SnakeStatus, isLit: boolean): Row {
+  const prompt = PROMPTS[status]
+  if (prompt) {
+    const color = prompt.blinks && !isLit ? ARCADE.unlit : prompt.color
+
+    return screenBottom(cabinet, ...prompt.texts.map(text => [seg(text, color, prompt.blinks)]))
+  }
+  if (cabinet.tier !== 'S') return screenBottom(cabinet)
+
+  return screenBottom(
+    cabinet,
+    hint('P PAUSE', 'N NEW', 'ESC CHAT'),
+    hint('P PAUSE', 'ESC CHAT'),
+    hint('P PAUSE'),
+  )
+}
 
 /** What a key does to the game, or undefined for a key the board does not use. */
 function press(game: SnakeGame, key: string, props: BoardProps): SnakeGame | undefined {
@@ -201,7 +280,7 @@ function press(game: SnakeGame, key: string, props: BoardProps): SnakeGame | und
   return undefined
 }
 
-/** Moves the snake on the frame clock, faster as the score grows; blinks the line under it. */
+/** Moves the snake on the frame clock, faster as the score grows; blinks the prompt under it. */
 function startClock(surface: ClientSurface<Local>) {
   let waited = 0
   let blinkWaited = 0
