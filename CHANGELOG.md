@@ -1,0 +1,11 @@
+# Changelog
+
+## [0.2.0](https://github.com/loiaconof/claude-code-side-quest/compare/v0.1.0...v0.2.0) (2026-12-13)
+
+
+### Features
+
+* center the cabinet in a pane bigger than it ([d9f607d](https://github.com/loiaconof/claude-code-side-quest/commit/d9f607dd0229ceece7346e9d0e2ccdf9a6bb4300))
+* draw the pane as a vector arcade cabinet that grows with its height ([#5](https://github.com/loiaconof/claude-code-side-quest/issues/5)) ([d9f607d](https://github.com/loiaconof/claude-code-side-quest/commit/d9f607dd0229ceece7346e9d0e2ccdf9a6bb4300))
+* let a snake too long for a smaller pane wait, paused ([d9f607d](https://github.com/loiaconof/claude-code-side-quest/commit/d9f607dd0229ceece7346e9d0e2ccdf9a6bb4300))
+* say when the pane is too small for the cabinet ([d9f607d](https://github.com/loiaconof/claude-code-side-quest/commit/d9f607dd0229ceece7346e9d0e2ccdf9a6bb4300))
