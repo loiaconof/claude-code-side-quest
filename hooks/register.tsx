@@ -1,12 +1,27 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
 import type { Screen, SnakeBest, SnakeKeys } from '../types'
-import { ARCADE, bezel, center, marquee, scoreText } from './arcade'
+import { ARCADE, scoreText } from './arcade'
+import {
+  cabinetFor,
+  deckRows,
+  gameButton,
+  hint,
+  marqueeRows,
+  menuScreen,
+  messageScreen,
+  screenBottom,
+  screenTop,
+  seg,
+} from './cabinet'
+import type { Cabinet, DeckKey, MenuGame, Row } from './cabinet'
 import { GAMES } from './games/index'
+import type { GameManifest } from './games/index'
 import type { BoardProps, SnakeMessage } from './games/snake/board'
 import { BOARD_KEYS, heard } from './games/snake/keys'
 import { points } from './games/snake/rules'
+import { drawRow } from './rows'
 import { VERSION } from './version'
 
 const PANE = 'side-quest'
@@ -15,9 +30,8 @@ const MENU: Screen = ''
 const SNAKE: Screen = 'snake'
 /** The key of the Snake board's `Client`. */
 const SNAKE_BOARD = 'snake:board'
-/** The widest a marquee or a menu row gets, in columns. */
-const MAX_MARQUEE = 38
-const MAX_ROW = 32
+/** The key of the MENU Button, which goes back to the menu. */
+const BACK = 'back'
 /** Where a bug report goes, with the issue form that asks for the report. */
 const NEW_BUG_URL =
   'https://github.com/loiaconof/claude-code-side-quest/issues/new?template=bug_report.yml'
@@ -98,21 +112,38 @@ export const register: Register = on => {
   // On the terminal a `Client` in a docked pane hears keys only after a click
   // on it, while the pane hears them as soon as it holds the keyboard (opened
   // focused, or Ctrl+X Tab). Pass Snake's keys on to the board in its props,
-  // so it plays from the keyboard alone. Only the keys named wait for this
-  // hook; M (the MENU button's hotkey) and the rest go on as usual. On the
-  // Snake screen Enter and Space are the game's, as on the board itself.
+  // so it plays from the keyboard alone. On the Snake screen Enter and Space
+  // are the game's, as on the board itself.
   //
-  // The key is taken at once and stored after: a hook that waited past 50 ms
-  // would let the key go on too, and a board holding the focus would then
-  // play it twice.
-  on('ui.key', { component: 'Pane', requestId: PANE, key: [...BOARD_KEYS] }, ($, e, next) => {
-    if (e.ctrl || e.meta || drawnScreen !== SNAKE) return next(e)
+  // M goes back to the menu from any other screen. The MENU key is drawn
+  // "(M) MENU", which a Button's hotkey would spell "m: (M) MENU", so on the
+  // terminal M comes through here; elsewhere the Button keeps the hotkey.
+  //
+  // Only the keys named wait for this hook. The key is taken at once and
+  // stored after: a hook that waited past 50 ms would let the key go on too,
+  // and a board holding the focus would then play it twice.
+  on(
+    'ui.key',
+    { component: 'Pane', requestId: PANE, key: [...BOARD_KEYS, 'm'] },
+    ($, e, next) => {
+      if (e.ctrl || e.meta) return next(e)
 
-    void update($, snakeKeys, keys => heard(keys, e.key)).catch(() => undefined)
+      if (e.key === 'm') {
+        if (drawnScreen === undefined || drawnScreen === MENU) return next(e)
+        void update($, screen, () => MENU).catch(() => undefined)
 
-    return {}
-  })
+        return {}
+      }
+      if (drawnScreen !== SNAKE) return next(e)
+      void update($, snakeKeys, keys => heard(keys, e.key)).catch(() => undefined)
 
+      return {}
+    },
+  )
+
+  // The pane is an arcade cabinet (see ./cabinet.ts): the marquee above, the
+  // screen, and the deck, coin door and base below. The menu's screen is drawn
+  // here; Snake's board draws its own, borders included.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const elements = $.ui.resolve(e)
     const { Box, Text, Button } = elements
@@ -121,169 +152,165 @@ export const register: Register = on => {
     const best = await read($, snakeBest)
     const game = GAMES.find(one => one.id === current)
     const columns = e.props.bodyColumns
-    lastPane = {
-      surface: e.surface,
-      placement: e.props.placement,
-      columns,
-      rows: e.props.scroll.bodyRows,
+    const rows = e.props.scroll.bodyRows
+    lastPane = { surface: e.surface, placement: e.props.placement, columns, rows }
+    const cabinet = cabinetFor(columns, rows)
+
+    const pick = async (id: string) => {
+      await update($, screen, () => id)
+      // Hand the keys to the board, so the arrows steer at once. Best effort:
+      // where the pane does not hold the keys, a click on the board does it.
+      if (id === SNAKE) {
+        await $.ui.focus({ requestId: PANE, key: SNAKE_BOARD }).catch(() => undefined)
+      }
     }
 
-    // A cabinet's marquee: the title in spaced capitals inside a neon bezel,
-    // or one bold line where the pane is too narrow for the bezel.
-    const drawMarquee = (title: string, subtitle?: string) => {
-      const inner = Math.min(columns - 2, MAX_MARQUEE)
-      if (inner < 20) {
-        return (
-          <Text color={ARCADE.title} bold>
-            {title.toUpperCase()}
-          </Text>
-        )
-      }
-      const frame = bezel(inner)
+    // A row of the cabinet, the runs of a Button drawn as that Button.
+    const draw = (row: Row) => {
+      const start = row.findIndex(one => one.button)
+      if (start < 0) return drawRow(Text, row)
+
+      const key = row[start]!.button!
+      let end = start
+      while (end < row.length && row[end]!.button === key) end++
+      const runs = row.slice(start, end)
+      const hotkey =
+        runs.find(one => one.hotkey)?.hotkey ?? (key === BACK && e.surface !== 'terminal' ? 'm' : undefined)
+      const onPress = () => (key === BACK ? update($, screen, () => MENU) : pick(key.replace(/^game:/, '')))
 
       return (
-        <Box flexDirection="column" mono>
-          <Text color={ARCADE.frame}>{frame.top}</Text>
-          <Text>
-            <Text color={ARCADE.frame}>{frame.side}</Text>
-            <Text color={ARCADE.title} bold>
-              {center(marquee(title, inner), inner)}
-            </Text>
-            <Text color={ARCADE.frame}>{frame.side}</Text>
-          </Text>
-          {subtitle && (
-            <Text>
-              <Text color={ARCADE.frame}>{frame.side}</Text>
-              <Text color={ARCADE.accent}>{center(subtitle, inner)}</Text>
-              <Text color={ARCADE.frame}>{frame.side}</Text>
-            </Text>
-          )}
-          <Text color={ARCADE.frame}>{frame.bottom}</Text>
+        <Box flexDirection="row">
+          {drawRow(Text, row.slice(0, start))}
+          <Button key={key} plain hotkey={hotkey} onPress={onPress}>
+            {runs
+              .filter(one => !one.hotkey)
+              .map(one => (
+                <Text color={one.color} bold={one.bold ?? false}>
+                  {one.text}
+                </Text>
+              ))}
+          </Button>
+          {drawRow(Text, row.slice(end))}
         </Box>
       )
     }
 
-    const back = (
-      <Box>
-        <Button key="back" hotkey="m" plain onPress={() => update($, screen, () => MENU)}>
-          <Text color={ARCADE.frame} bold>
-            MENU
-          </Text>
-        </Button>
+    const cabinetAround = (
+      screenRows: Row[] | undefined,
+      board: RenderElement | undefined,
+      keys: DeckKey[],
+      hints: Row[],
+    ) => (
+      <Box flexDirection="column" mono backgroundColor={ARCADE.screen}>
+        {marqueeRows(cabinet).map(draw)}
+        {screenRows ? screenRows.map(draw) : board}
+        {deckRows(cabinet, keys, hints, VERSION).map(draw)}
       </Box>
     )
 
-    if (game?.id === SNAKE) {
-      // The board is a `Client`, which only the terminal and desktop draw: the
-      // other surfaces list it among their elements but leave it empty.
-      const canDrawBoard = e.surface === 'terminal' || e.surface === 'desktop'
-      if (!canDrawBoard || !('Client' in elements)) {
-        return (
-          <Box flexDirection="column" gap={1} backgroundColor={ARCADE.screen}>
-            {drawMarquee(game.title)}
-            <Text color={ARCADE.muted} wrap="wrap">
-              SNAKE PLAYS IN THE TERMINAL AND IN THE DESKTOP APP
-            </Text>
-            {back}
-          </Box>
-        )
-      }
+    if (!game) {
+      const lastHotkey = Math.min(GAMES.length, 9)
+      const play = `1-${lastHotkey} PLAY`
+      const isS = cabinet.tier === 'S'
+      const screenRows = [
+        screenTop(cabinet, isS ? 'Side Quest' : 'Select game', VERSION),
+        ...menuScreen(cabinet, GAMES.map((one, index) => menuGame(one, index, best))),
+        isS
+          ? screenBottom(cabinet, hint('ARROWS', play, 'ESC CHAT'), hint(play, 'ESC CHAT'), hint('ESC CHAT'))
+          : screenBottom(cabinet),
+      ]
 
+      return cabinetAround(screenRows, undefined, menuKeys(), menuHints(cabinet, play))
+    }
+
+    // The board is a `Client`, which only the terminal and desktop draw: the
+    // other surfaces list it among their elements but leave it empty.
+    const canDrawBoard = e.surface === 'terminal' || e.surface === 'desktop'
+    if (game.id === SNAKE && canDrawBoard && 'Client' in elements) {
       const { Client } = elements
       const props: BoardProps = {
         best,
         isPaneFocused: e.props.isFocused,
         columns,
-        rows: e.props.scroll.bodyRows,
+        rows,
         keys: await read($, snakeKeys),
       }
+      const board = <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />
 
-      return (
-        <Box flexDirection="column" gap={1} backgroundColor={ARCADE.screen}>
-          <Client key={SNAKE_BOARD} module="./games/snake/board.tsx" props={props} />
-          {back}
-        </Box>
-      )
+      return cabinetAround(undefined, board, SNAKE_KEYS, gameHints(cabinet, 'ARROWS MOVE'))
     }
 
-    if (game) {
-      return (
-        <Box flexDirection="column" gap={1} backgroundColor={ARCADE.screen}>
-          {drawMarquee(game.title)}
-          <Text color={ARCADE.title} bold>
-            COMING SOON
-          </Text>
-          {back}
-        </Box>
-      )
-    }
+    // A game not written yet, or Snake where no board can be drawn.
+    const words: Row[] =
+      game.id === SNAKE
+        ? [[seg('SNAKE PLAYS IN THE TERMINAL', ARCADE.text)], [seg('AND IN THE DESKTOP APP', ARCADE.text)]]
+        : [[seg('COMING SOON', ARCADE.title, true)]]
+    const screenRows = [
+      screenTop(cabinet, game.title),
+      ...messageScreen(cabinet, words),
+      screenBottom(cabinet, ...(cabinet.tier === 'S' ? [hint('ESC CHAT')] : [])),
+    ]
 
-    // A row of the select screen: "SNAKE ........ HI 00120", the hotkey
-    // drawn before it by the Button.
-    const rowWidth = Math.min(columns - 4, MAX_ROW)
-    const lastHotkey = Math.min(GAMES.length, 9)
-
-    return (
-      <Box flexDirection="column" gap={1} backgroundColor={ARCADE.screen}>
-        {drawMarquee(TITLE, '- ARCADE -')}
-        <Box flexDirection="column">
-          <Text color={ARCADE.frame} bold>
-            SELECT GAME
-          </Text>
-          {GAMES.map((one, index) => {
-            const name = one.title.toUpperCase()
-            const tag = !one.isReady
-              ? 'SOON'
-              : one.id === SNAKE
-                ? `HI ${scoreText(points(best))}`
-                : 'PLAY'
-            const dots = '.'.repeat(Math.max(2, rowWidth - name.length - tag.length - 2))
-
-            return (
-              <Box flexDirection="column">
-                <Button
-                  key={`game:${one.id}`}
-                  hotkey={index < 9 ? String(index + 1) : undefined}
-                  plain
-                  onPress={async () => {
-                    await update($, screen, () => one.id)
-                    // Hand the keys to the board, so the arrows steer at once.
-                    // Best effort: where the pane does not hold the keys, a
-                    // click on the board does it.
-                    if (one.id === SNAKE) {
-                      await $.ui.focus({ requestId: PANE, key: SNAKE_BOARD }).catch(() => undefined)
-                    }
-                  }}
-                >
-                  <Text color={one.isReady ? ARCADE.text : ARCADE.muted} bold={one.isReady}>
-                    {name}
-                  </Text>
-                  <Text color={ARCADE.muted}> {dots} </Text>
-                  <Text color={one.isReady ? ARCADE.go : ARCADE.muted}>{tag}</Text>
-                </Button>
-                {one.isReady && (
-                  <Text color={ARCADE.muted} wrap="wrap">
-                    {'   '}
-                    {one.blurb}
-                  </Text>
-                )}
-              </Box>
-            )
-          })}
-        </Box>
-        <Text>
-          <Text color={ARCADE.title} bold>
-            INSERT COIN
-          </Text>
-          <Text color={ARCADE.muted}> · FREE PLAY</Text>
-        </Text>
-        <Text color={ARCADE.muted} wrap="wrap">
-          ARROWS MOVE · 1-{lastHotkey} PLAY · ESC CHAT
-        </Text>
-        <Text color={ARCADE.muted}>V{VERSION}</Text>
-      </Box>
-    )
+    return cabinetAround(screenRows, undefined, PLACEHOLDER_KEYS, gameHints(cabinet))
   })
+}
+
+/** A game as the menu lists it: its high score where it keeps one, SOON where it is not written yet. */
+function menuGame(game: GameManifest, index: number, best: number): MenuGame {
+  const tag = !game.isReady ? 'SOON' : game.id === SNAKE ? `HI ${scoreText(points(best))}` : 'PLAY'
+
+  return {
+    id: game.id,
+    title: game.title,
+    blurb: game.blurb,
+    isReady: game.isReady,
+    tag,
+    ...(index < 9 ? { hotkey: String(index + 1) } : {}),
+  }
+}
+
+/** The menu's deck: the joystick, a key for each game, Esc. */
+function menuKeys(): DeckKey[] {
+  return [
+    { key: '( )', label: 'MOVE', kind: 'stick' },
+    ...GAMES.slice(0, 9).map(
+      (one, index): DeckKey => ({
+        key: `(${index + 1})`,
+        label: one.isReady ? 'PLAY' : 'SOON',
+        kind: one.isReady ? 'live' : 'off',
+      }),
+    ),
+    { key: '[ESC]', label: 'CHAT', kind: 'esc' },
+  ]
+}
+
+const MENU_KEY: DeckKey = { key: '(M)', label: 'MENU', kind: 'live', button: BACK }
+const ESC_KEY: DeckKey = { key: '[ESC]', label: 'CHAT', kind: 'esc' }
+
+/** Snake's deck: the joystick, pause, a new game, the MENU Button, Esc. */
+const SNAKE_KEYS: DeckKey[] = [
+  { key: '( )', label: 'MOVE', kind: 'stick' },
+  { key: '(P)', label: 'PAUSE', kind: 'live' },
+  { key: '(N)', label: 'NEW', kind: 'live' },
+  MENU_KEY,
+  ESC_KEY,
+]
+
+/** The deck of a screen with nothing to play: the MENU Button, Esc. */
+const PLACEHOLDER_KEYS: DeckKey[] = [MENU_KEY, ESC_KEY]
+
+/** The menu's base: what the keys do, longest first. Tier M adds the version itself. */
+function menuHints(cabinet: Cabinet, play: string): Row[] {
+  if (cabinet.tier === 'M') return [hint('ESC CHAT')]
+
+  return [hint('ARROWS', play, 'ESC CHAT'), hint(play, 'ESC CHAT'), hint('ESC CHAT')]
+}
+
+/** A game's base: what the keys do, longest first. */
+function gameHints(cabinet: Cabinet, move?: string): Row[] {
+  if (cabinet.tier === 'M') return [hint('ESC CHAT')]
+
+  return [...(move ? [hint(move, 'ESC CHAT')] : []), hint('ESC CHAT')]
 }
 
 /**

@@ -14,28 +14,67 @@ const PANE = {
   },
 } as const
 
-const SURFACES = ['terminal', 'desktop'] as const
+/** The pane at a height: 20 rows is tier S, 22 M, 28 L, 34 XL. */
+const atRows = (bodyRows: number) => ({ ...PANE.props, scroll: { offset: 0, bodyRows } })
 
-test('the menu lists the games', async $ => {
+const SURFACES = ['terminal', 'desktop'] as const
+const TIERS = [20, 22, 28, 34] as const
+
+test('the menu lists the games in the cabinet, at every height', async $ => {
+  for (const surface of SURFACES) {
+    for (const rows of TIERS) {
+      const ui = await $.ui.mount({ ...PANE, props: atRows(rows), surface })
+
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
+      expect(await ui.find({ key: 'game:snake' })).toBeDefined()
+      expect(await ui.find({ key: 'game:slot-3' })).toBeDefined()
+      // The marquee names Side Quest: in the top border in S, above the screen in M and L.
+      if (rows < 34) expect(await ui.find({ type: 'Text', text: /S I D E {3}Q U E S T/ })).toBeDefined()
+      if (rows >= 22) {
+        expect(await ui.find({ type: 'Text', text: /S E L E C T {3}G A M E/ })).toBeDefined()
+        expect(await ui.find({ type: 'Text', text: /\(1\)/ })).toBeDefined()
+      }
+      await ui.unmount()
+    }
+  }
+})
+
+test('a game row is a Button with its digit as hotkey', async $ => {
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
+    const snake = await ui.find({ key: 'game:snake' })
 
-    expect((await ui.find({ type: 'Text', text: /SELECT GAME/ }))?.text).toBe('SELECT GAME')
-    expect(await ui.find({ key: 'game:snake' })).toBeDefined()
-    expect(await ui.find({ key: 'game:slot-3' })).toBeDefined()
+    expect(snake?.props.hotkey).toBe('1')
+    expect(snake?.text).toMatch(/SNAKE \.+ HI 00000/)
     await ui.unmount()
   }
 })
 
 test('picking a game opens it, Menu goes back', async $ => {
   for (const surface of SURFACES) {
+    for (const rows of TIERS) {
+      const ui = await $.ui.mount({ ...PANE, props: atRows(rows), surface })
+
+      await ui.press({ key: 'game:slot-2' })
+      expect((await ui.find({ type: 'Text', text: /COMING SOON/ }))?.text).toContain('COMING SOON')
+      // In S and M the Button reads "(M) MENU"; in L and XL it is the key, its label below.
+      expect((await ui.find({ key: 'back' }))?.text).toBe(rows < 28 ? '(M) MENU' : '(M)')
+
+      await ui.press({ key: 'back' })
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
+      await ui.unmount()
+    }
+  }
+})
+
+test('the MENU key reads "(M) MENU": M is a hotkey off the terminal, a ui.key hook on it', async $ => {
+  for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-
     await ui.press({ key: 'game:slot-2' })
-    expect((await ui.find({ type: 'Text', text: /COMING SOON/ }))?.text).toBe('COMING SOON')
+    const back = await ui.find({ key: 'back' })
 
+    expect(back?.props.hotkey).toBe(surface === 'terminal' ? undefined : 'm')
     await ui.press({ key: 'back' })
-    expect(await ui.find({ type: 'Text', text: /SELECT GAME/ })).toBeDefined()
     await ui.unmount()
   }
 })

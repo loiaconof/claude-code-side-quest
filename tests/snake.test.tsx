@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import {
-  boardSize,
   cells,
   newGame,
   points,
@@ -142,12 +141,6 @@ describe('the rules', () => {
     expect(full.food).toBeUndefined()
   })
 
-  test('the board fits the pane, within bounds', () => {
-    expect(boardSize(40, 20)).toEqual({ width: 19, height: 14 })
-    expect(boardSize(10, 5)).toEqual({ width: 8, height: 5 })
-    expect(boardSize(200, 100)).toEqual({ width: 24, height: 16 })
-  })
-
   test('each food is worth 10 points on the display', () => {
     expect(points(0)).toBe(0)
     expect(points(12)).toBe(120)
@@ -217,6 +210,7 @@ const BOARD = 'snake:board'
 
 type Drawing = {
   find: (query: object) => Promise<{ text: string } | undefined>
+  findAll: (query: object) => Promise<{ text: string }[]>
   press: (target: { key: string }) => Promise<unknown>
   unmount: () => Promise<void>
 }
@@ -233,7 +227,45 @@ const leave = async (ui: Drawing) => {
   await ui.unmount()
 }
 
+/** The pane at a height: 20 rows is tier S, 22 M, 28 L, 34 XL. */
+const atRows = (bodyRows: number) => ({ ...PANE.props, scroll: { offset: 0, bodyRows } })
+
 describe('the pane', () => {
+  test('the board is the cabinet\'s screen at every height: scores on top, the prompt below', async $ => {
+    for (const surface of SURFACES) {
+      for (const rows of [20, 22, 28, 34]) {
+        const ui = await $.ui.mount({ ...PANE, props: atRows(rows), surface })
+        await ui.press({ key: 'game:snake' })
+
+        expect(await onBoard(ui, /SNAKE .*1UP 00000 .*HI 00000/)).toBeDefined()
+        expect(await onBoard(ui, /PRESS AN ARROW TO START/)).toBeDefined()
+        // The board's 16 field rows lie between its two borders.
+        const fieldRows = await ui.findAll({ type: 'Text', text: /^│.*│$/, in: BOARD })
+        expect(fieldRows).toHaveLength(16)
+        expect((await ui.find({ key: 'back' }))?.text).toBe(rows < 28 ? '(M) MENU' : '(M)')
+        await leave(ui)
+      }
+    }
+  })
+
+  test('playing, the keys are in the bottom border in S and on the deck above it', async $ => {
+    for (const surface of SURFACES) {
+      for (const rows of [20, 22]) {
+        const ui = await $.ui.mount({ ...PANE, props: atRows(rows), surface })
+        await ui.press({ key: 'game:snake' })
+        await ui.key({ key: 'right', in: BOARD })
+
+        if (rows === 20) {
+          expect(await onBoard(ui, /P PAUSE · N NEW · ESC CHAT/)).toBeDefined()
+        } else {
+          expect(await onBoard(ui, /P PAUSE/)).toBeUndefined()
+          expect(await ui.find({ type: 'Text', text: /\(P\) PAUSE/ })).toBeDefined()
+        }
+        await leave(ui)
+      }
+    }
+  })
+
   test('picking Snake draws the board', async $ => {
     for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -326,20 +358,27 @@ describe('the pane', () => {
 
       await ui.press({ key: 'game:snake' })
       await ui.key({ key: 'm', in: BOARD })
-      expect(await ui.find({ type: 'Text', text: /SELECT GAME/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
 
       await ui.press({ key: 'game:snake' })
       await ui.press({ key: 'back' })
-      expect(await ui.find({ type: 'Text', text: /SELECT GAME/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
       await ui.unmount()
     }
   })
 
-  test('where no board can be drawn, Snake says where it plays', async $ => {
-    const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
-    await ui.press({ key: 'game:snake' })
+  test('where no board can be drawn, the cabinet draws and Snake says where it plays', async $ => {
+    for (const surface of ['vscode', 'mobile'] as const) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
 
-    expect(await ui.find({ type: 'Text', text: /PLAYS IN THE TERMINAL/ })).toBeDefined()
-    await ui.unmount()
+      await ui.press({ key: 'game:snake' })
+      expect(await ui.find({ type: 'Text', text: /PLAYS IN THE TERMINAL/ })).toBeDefined()
+      expect((await ui.find({ key: 'back' }))?.props.hotkey).toBe('m')
+
+      await ui.press({ key: 'back' })
+      expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
+      await ui.unmount()
+    }
   })
 })

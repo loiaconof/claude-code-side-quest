@@ -35,17 +35,6 @@ export type CellKind = 'empty' | 'head' | 'body' | 'food'
 /** A number in [0, 1), as `Math.random` returns. */
 export type Random = () => number
 
-const MIN_WIDTH = 8
-const MAX_WIDTH = 24
-const MIN_HEIGHT = 5
-const MAX_HEIGHT = 16
-/** Rows the pane spends around the board: score, two of frame, status, a gap, Menu. */
-const ROWS_AROUND = 6
-/** Columns the frame takes: one on each side. */
-const FRAME_COLUMNS = 2
-/** Each cell is two columns wide, so it looks square in a terminal. */
-export const CELL_COLUMNS = 2
-
 const SLOWEST_STEP_MS = 150
 const FASTEST_STEP_MS = 75
 const SPEED_UP_PER_FOOD_MS = 5
@@ -63,17 +52,6 @@ const OPPOSITE: Record<Direction, Direction> = {
   down: 'up',
   left: 'right',
   right: 'left',
-}
-
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value))
-
-/** The board that fits a pane body of `columns` by `rows` cells. */
-export function boardSize(columns: number, rows: number) {
-  return {
-    width: clamp(Math.floor((columns - FRAME_COLUMNS) / CELL_COLUMNS), MIN_WIDTH, MAX_WIDTH),
-    height: clamp(rows - ROWS_AROUND, MIN_HEIGHT, MAX_HEIGHT),
-  }
 }
 
 /** How long one step takes: faster as the score grows. */

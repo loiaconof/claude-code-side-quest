@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { bezel, center, marquee, scoreText, spaced } from '../hooks/arcade'
+import { center, marquee, scoreText, spaced } from '../hooks/arcade'
 
 describe('the arcade look', () => {
   test('a score is five digits, zero-padded', () => {
@@ -19,13 +19,5 @@ describe('the arcade look', () => {
     expect(center('AB', 6)).toBe('  AB  ')
     expect(center('ABC', 6)).toBe(' ABC  ')
     expect(center('ABCDEFGH', 4)).toBe('ABCD')
-  })
-
-  test('a bezel is as wide as asked, plus its two sides', () => {
-    const frame = bezel(4)
-
-    expect(frame.top).toBe('╔════╗')
-    expect(frame.bottom).toBe('╚════╝')
-    expect(frame.side).toBe('║')
   })
 })

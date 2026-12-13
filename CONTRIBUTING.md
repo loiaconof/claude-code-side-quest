@@ -44,7 +44,7 @@ Tests run on both the `terminal` and `desktop` surfaces. Give every `Button` a s
 
 A turn-based game can be drawn with `Button`s in the hooks module and works on every surface. A real-time game draws its board in a `Client` module, like Snake's: see ARCHITECTURE.md.
 
-**The look.** Use `hooks/arcade.ts`: the palette, bezels, spaced capitals, five-digit scores. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`. Theme colors and `dimColor` can come out dark on dark. A blinking text swaps its color, never its words.
+**The look.** A game's screen sits inside the cabinet: draw it with `hooks/cabinet.ts` (`cabinetFor`, the screen's borders, `messageScreen`) and `hooks/rows.tsx`, and the colors from `hooks/arcade.ts`. Every row is as wide as the cabinet; `tests/cabinet.test.ts` checks it. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`. Theme colors and `dimColor` can come out dark on dark. A blinking text swaps its color, never its words.
 
 **State.** Every value kept in `$.state` is declared in `types/index.d.ts`. Bump an atom's `shape` tag when its value changes meaning.
 

@@ -24,7 +24,7 @@ A Claude Code mod that hosts arcade games in a pane beside the chat, playable wh
 - A game that needs its own clock and keys draws its board in a `Client` surface module (like `hooks/games/snake/board.tsx`), with the rules as pure functions in a file of their own (`hooks/games/snake/rules.ts`). The board reaches the hooks module only by `surface.post`, heard as `ui.message`.
 - On the terminal a `Client` in a docked pane hears keys only after a click on it. So the pane passes the game's keys on: a `ui.key` hook that names its keys keeps them in an atom, and the board takes them from its props (`hooks/games/snake/keys.ts`).
 - Only the terminal and desktop draw a `Client`; other surfaces get a short note instead.
-- The look is an arcade cabinet's, shared through `hooks/arcade.ts`: the palette, bezels, spaced capitals, five-digit scores. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`; never rely on theme colors or `dimColor`, which can be dark on dark. Color a `Button` through a `Text` child. A blinking text swaps its color, never its words.
+- The look is a vector arcade cabinet's. `hooks/cabinet.ts` lays it out in tiers (S, M, L, XL by the pane's rows) as rows of colored segments, each as wide as the cabinet, drawn by `hooks/rows.tsx`; `hooks/arcade.ts` holds the palette, spaced capitals and five-digit scores. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`; never rely on theme colors or `dimColor`, which can be dark on dark. Color a `Button` through a `Text` child. A blinking text swaps its color, never its words.
 
 ## Status
 
