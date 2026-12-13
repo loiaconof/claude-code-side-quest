@@ -81,23 +81,23 @@ function standIn() {
 }
 
 describe('the board and the game kept', () => {
-  test('a board not handed the game yet plays nothing: no key, no step; it claims again, then plays', () => {
+  test('a board not handed the game yet plays nothing, and claims it again; handed it, it plays the keys that waited', () => {
     const board = standIn()
     board.draw(PROPS)
     expect(board.posts.map(post => post.type)).toEqual(['claim'])
 
-    // Its claim lost: its own keys and the pane's do nothing.
+    // Its claim lost: its own keys and the pane's wait.
     board.key('down')
     board.draw({ ...PROPS, keys: heard([], 'down') })
     board.advance(200)
     expect(board.game().status).toBe('ready')
     expect(board.posts.map(post => post.type)).toEqual(['claim'])
 
-    // It claims again at 250 ms, and again after.
+    // It claims again at 250 ms.
     board.advance(50)
     expect(board.posts.map(post => post.type)).toEqual(['claim', 'claim'])
 
-    // Handed a game, it takes it up paused; the pane's key that waited resumes it.
+    // Handed a game, it takes it up paused; the keys that waited resume it.
     const saved: SnakeGame = { ...newGame(19, 16, () => 0), score: 3, status: 'playing' }
     board.hand(saved, { ...PROPS, keys: heard([], 'down') })
     expect(board.game().score).toBe(3)
@@ -105,6 +105,30 @@ describe('the board and the game kept', () => {
     expect(board.posts.at(-1)).toMatchObject({ type: 'game', by: board.id() })
 
     // And it claims no more.
+    const count = board.posts.filter(post => post.type === 'claim').length
+    board.advance(1000)
+    expect(board.posts.filter(post => post.type === 'claim').length).toBe(count)
+  })
+
+  test("a board's own keys wait for the handover, as the pane's do", () => {
+    const board = standIn()
+    board.draw(PROPS)
+    board.key('down')
+    expect(board.game().status).toBe('ready')
+    board.hand()
+    expect(board.game().status).toBe('playing')
+  })
+
+  test('a board not handed the game within a second plays its own, and claims no more', () => {
+    const board = standIn()
+    board.draw(PROPS)
+    board.key('down')
+    board.advance(975)
+    expect(board.game().status).toBe('ready')
+
+    board.advance(25)
+    board.draw(PROPS)
+    expect(board.game().status).toBe('playing')
     const count = board.posts.filter(post => post.type === 'claim').length
     board.advance(1000)
     expect(board.posts.filter(post => post.type === 'claim').length).toBe(count)

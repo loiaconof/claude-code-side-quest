@@ -87,8 +87,13 @@ type Local = {
   isLeaving?: boolean
   /** This board's id, which its posts carry. */
   id: string
-  /** Whether the hooks module handed this board the game kept: till then it claims it, and plays nothing. */
+  /**
+   * Whether this board plays: handed the game kept, or waited for it long
+   * enough. Till then it claims it, and plays nothing.
+   */
   isHanded: boolean
+  /** The board's own keys heard before it played, played once it does. */
+  waiting: string[]
   /** The best score of the games this board finished. */
   best: number
 }
@@ -97,6 +102,13 @@ type Local = {
 const TICK_MS = 25
 /** How often a board not handed the game yet claims it again: a claim can come before the pane draws Snake. */
 const CLAIM_MS = 250
+/**
+ * How long a board waits for the game kept before it plays its own: unsaved,
+ * unless it owns the game, as when the pane heard its claim but never drew anew.
+ */
+const WAIT_MS = 1000
+/** The most keys a board keeps while it waits. */
+const WAITING_KEYS = 8
 
 const DIRECTION_KEYS: Readonly<Record<string, Direction>> = {
   up: 'up',
@@ -148,6 +160,7 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       keySeq: newestSeq(props.keys),
       id: Math.random().toString(36).slice(2, 10),
       isHanded: false,
+      waiting: [],
       best: 0,
     }
     surface.setState(local)
@@ -191,10 +204,14 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
   }
 
   // While the game cannot be seen, the keys do nothing, but N may start anew.
-  // Before the handover nothing plays; the pane's keys wait for it.
+  // Before the board plays, its keys and the pane's wait.
   const keyFor = (game: SnakeGame, key: string) =>
     isCramped || (isTooLong && key !== 'n') ? undefined : press(game, key, props)
 
+  if (local.isHanded && local.waiting.length > 0) {
+    const game = local.waiting.reduce((sum, key) => keyFor(sum, key) ?? sum, local.game)
+    local = commit(surface, { ...local, game, waiting: [] })
+  }
   const fresh = local.isHanded ? unseen(props.keys, local.keySeq) : []
   if (fresh.length > 0) {
     const game = fresh.reduce((sum, one) => keyFor(sum, one.key) ?? sum, local.game)
@@ -212,7 +229,10 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       surface.post({ type: 'menu', best: current.best } satisfies SnakeMessage)
       return
     }
-    if (!current.isHanded) return
+    if (!current.isHanded) {
+      surface.setState({ ...current, waiting: [...current.waiting, event.key].slice(-WAITING_KEYS) })
+      return
+    }
     const game = keyFor(current.game, event.key)
     if (game) commit(surface, { ...current, game })
   })
@@ -349,12 +369,20 @@ function startClock(surface: ClientSurface<Local>) {
   let waited = 0
   let blinkWaited = 0
   let claimWaited = 0
+  let handWaited = 0
 
   surface.every(TICK_MS, () => {
     const local = surface.state
     if (!local) return
 
     if (!local.isHanded) {
+      // Waited long enough: play this board's own game. Its keys that waited
+      // are played as it is drawn.
+      handWaited += TICK_MS
+      if (handWaited >= WAIT_MS) {
+        surface.setState({ ...local, isHanded: true })
+        return
+      }
       claimWaited += TICK_MS
       if (claimWaited < CLAIM_MS) return
       claimWaited = 0

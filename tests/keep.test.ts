@@ -25,7 +25,7 @@ const EMPTY: Keep = {}
 describe('the game kept for a surface', () => {
   test('the first board claims an empty keep: it owns it, handed no game, and its games are kept', () => {
     const keep = claimed(EMPTY, 'a')
-    expect(keep).toEqual({ owner: 'a', handover: { to: 'a' } })
+    expect(keep).toEqual({ owner: 'a', handover: { to: 'a' }, heard: ['a'] })
     expect(posted(keep, 'a', game(1)).game).toEqual(game(1))
   })
 
@@ -75,6 +75,19 @@ describe('the game kept for a surface', () => {
     keep = posted(keep, 'two', game(10))
     expect(keep.game).toEqual(game(10))
     expect(keep.owner).toBe('two')
+  })
+
+  test('an older board never takes the game back: its claim again changes nothing', () => {
+    // Board b claimed, then board c, drawn after it, was handed the game; b,
+    // not handed it yet, claims again.
+    let keep = posted(claimed(EMPTY, 'a'), 'a', game(5))
+    keep = claimed(keep, 'b')
+    keep = claimed(keep, 'c')
+    const handed = keep
+    keep = claimed(keep, 'b')
+    expect(keep).toBe(handed)
+    expect(keep.owner).toBe('c')
+    expect(posted(keep, 'c', game(6)).game).toEqual(game(6))
   })
 
   test('a claim again from the owner changes nothing, even with games kept since its handover', () => {

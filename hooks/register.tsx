@@ -56,7 +56,7 @@ let drawnScreen: Screen | undefined
  * One game a surface, as a session drawn on both plays one game on each. The
  * rules are in keep.ts. Not an atom: it changes every step, and nothing is
  * drawn from it but the handover. Emptied for the menu, as a game left is
- * over, and when the session is swapped; starts over at a reload.
+ * over; starts over at a reload.
  */
 const keeps = new Map<string, Keep>()
 /**
@@ -99,14 +99,6 @@ export const register: Register = on => {
     })
 
     return next(e)
-  })
-
-  // A session swapped in (resume, clear, branch, rewind) plays a game of its own.
-  on('session.load', async ($, e, next) => {
-    const result = await next(e)
-    if (result.skip === undefined) keeps.clear()
-
-    return result
   })
 
   on('command.run', { command: 'side-quest' }, async ($, e) => {
