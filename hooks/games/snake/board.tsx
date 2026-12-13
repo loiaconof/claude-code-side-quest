@@ -3,7 +3,8 @@
 // round trip through the hooks module. It reaches the hooks module only by
 // `surface.post` (see SnakeMessage). It posts the game each time it changes:
 // the hooks module keeps it, so a board drawn anew (the pane moved beside or
-// under the chat, or closed and opened) takes it up again, paused.
+// under the chat, or closed and opened) takes it up again, paused. A board
+// that is behind the game kept takes the kept one up when its props bring it.
 //
 // Keys reach it two ways. Its own `onKey`, once it holds the focus (a click,
 // or on the desktop `$.ui.focus`). And `keys` in its props: on the terminal a
@@ -57,22 +58,25 @@ export type BoardProps = {
   isCramped: boolean
   /** The newest keys the pane heard for the board; it takes those it has not seen. */
   keys: SnakeKeys
-  /** The game a board left, newest first: a new board takes it up, paused. */
+  /** The game the hooks module keeps for this surface: a new board takes it up, paused. */
   saved?: SavedGame
 }
 
 /**
- * A game as a board posted it. `seq` counts the posts, so the newest is known:
- * a pane opened again can draw from an older drawing, whose props hand a new
- * board a game since played on.
+ * A game as the hooks module keeps it for a surface: the board that posted it
+ * (`by`, an id each board picks), and `seq`, which the hooks module counts up
+ * for each game it keeps.
  */
-export type SavedGame = { game: SnakeGame; seq: number }
+export type SavedGame = { game: SnakeGame; by: string; seq: number }
 
 /**
  * What the board posts to the hooks module: back to the menu, or the game as
- * it is now, to keep, its score the best when it is over.
+ * it is now, to keep, its score the best when it is over. `base` is the `seq`
+ * of the kept game the board took up, 0 for none: the hooks module keeps a
+ * game from the board it keeps one from already, or from one that took up
+ * the game it keeps now, and no other.
  */
-export type SnakeMessage = { type: 'menu' } | ({ type: 'game' } & SavedGame)
+export type SnakeMessage = { type: 'menu' } | { type: 'game'; game: SnakeGame; by: string; base: number }
 
 type Local = {
   game: SnakeGame
@@ -84,8 +88,10 @@ type Local = {
   keySeq: number
   /** Set once M asked for the menu: the game is posted no more. */
   isLeaving?: boolean
-  /** The `seq` of the game as last posted or taken up. */
-  seq: number
+  /** This board's id, which its posts carry. */
+  id: string
+  /** The `seq` of the kept game this board took up, 0 for none. */
+  taken: number
 }
 
 /** How often the frame clock ticks; a step takes a few ticks. */
@@ -139,14 +145,16 @@ const SnakeBoard: ClientModule<BoardProps, Local> = (props, surface) => {
       isLit: true,
       // Keys heard before this board was drawn belong to an earlier one.
       keySeq: newestSeq(props.keys),
-      seq: props.saved?.seq ?? 0,
+      id: Math.random().toString(36).slice(2, 10),
+      taken: props.saved?.seq ?? 0,
     }
     local = commit(surface, local)
     startClock(surface)
-  } else if (props.saved && props.saved.seq > local.seq) {
-    // A newer game than this board's own: it started from an older drawing's
-    // props. Take the newer one up, paused; the hooks module has it already.
-    local = { ...local, game: pause(props.saved.game), seq: props.saved.seq }
+  } else if (props.saved && props.saved.by !== local.id && props.saved.seq > local.taken) {
+    // Another board's game, newer than the one this board took up: this one
+    // started from an older drawing's props, and its posts are refused. Take
+    // the kept game up, paused, and post from it on.
+    local = { ...local, game: pause(props.saved.game), taken: props.saved.seq }
     surface.setState(local)
   }
   if (local.isPaneFocused !== props.isPaneFocused) {
@@ -278,17 +286,17 @@ function roomFor(game: SnakeGame): Need {
 }
 
 /**
- * Sets the board's state, and posts the game when it changed, numbered on,
- * for the hooks module to keep: a board drawn anew starts with empty state.
- * Returns the state set.
+ * Sets the board's state, and posts the game when it changed, for the hooks
+ * module to keep: a board drawn anew starts with empty state. Returns it.
  */
 function commit(surface: ClientSurface<Local>, next: Local): Local {
   const isChanged = next.game !== surface.state?.game && !next.isLeaving
-  const kept = isChanged ? { ...next, seq: Math.max(next.seq, surface.state?.seq ?? 0) + 1 } : next
-  surface.setState(kept)
-  if (isChanged) surface.post({ type: 'game', game: kept.game, seq: kept.seq } satisfies SnakeMessage)
+  surface.setState(next)
+  if (isChanged) {
+    surface.post({ type: 'game', game: next.game, by: next.id, base: next.taken } satisfies SnakeMessage)
+  }
 
-  return kept
+  return next
 }
 
 /** The bottom border: what to press now, blinking where it asks for a key. */

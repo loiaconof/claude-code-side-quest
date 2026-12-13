@@ -512,12 +512,12 @@ describe('the pane', () => {
       await ui.press({ key: 'game:snake' })
       const over = (score: number): SnakeGame => ({ ...game(), score, status: 'over' })
 
-      await ui.post({ type: 'game', game: over(7), seq: 1 }, { in: BOARD })
+      await ui.post({ type: 'game', game: over(7), by: 'other', base: 0 }, { in: BOARD })
       expect(await onBoard(ui, /HI 00070/)).toBeDefined()
 
       // A lower score leaves the best as it is, and a game in play is not done.
-      await ui.post({ type: 'game', game: over(3), seq: 2 }, { in: BOARD })
-      await ui.post({ type: 'game', game: { ...game(), score: 9, status: 'playing' }, seq: 3 }, { in: BOARD })
+      await ui.post({ type: 'game', game: over(3), by: 'other', base: 0 }, { in: BOARD })
+      await ui.post({ type: 'game', game: { ...game(), score: 9, status: 'playing' }, by: 'other', base: 0 }, { in: BOARD })
       expect(await onBoard(ui, /HI 00070/)).toBeDefined()
       await leave(ui)
     }
@@ -550,26 +550,47 @@ describe('the pane', () => {
     }
   })
 
-  test('the newest game kept wins: an older one is ignored, a board takes the newer one up', async $ => {
+  test('a game is kept from the board it came from, or one that took it up: a board behind takes it up', async $ => {
     for (const surface of SURFACES) {
       let ui = await $.ui.mount({ ...PANE, surface })
       await ui.press({ key: 'game:snake' })
-      // As a board that started from an older drawing's props would post them.
-      const over = { ...game(), score: 5, status: 'over' } as const
-      await ui.post({ type: 'game', game: over, seq: 50 }, { in: BOARD })
-      await ui.post({ type: 'game', game: { ...game(), status: 'playing' }, seq: 10 }, { in: BOARD })
-
-      // The board on screen takes the newer game up at its next drawing.
-      await ui.redraw(PANE.props)
-      expect(await onBoard(ui, /G A M E {3}O V E R/)).toBeDefined()
+      // The board posted its new game: the game kept, seq 1. As a board that
+      // took that game up would post (paused, so no new best draws the pane):
+      const paused = { ...game(), score: 5, status: 'paused' } as const
+      await ui.post({ type: 'game', game: paused, by: 'heir', base: 1 }, { in: BOARD })
+      // A board behind the game kept (drawn from an older drawing) is refused,
+      // and the pane drawn anew at once: the board on screen, behind it too
+      // now, takes the game kept up.
+      await ui.post({ type: 'game', game: { ...game(), status: 'playing' }, by: 'stale', base: 0 }, { in: BOARD })
+      expect(await onBoard(ui, /P A U S E D/)).toBeDefined()
       expect(await onBoard(ui, /1UP 00050/)).toBeDefined()
 
       // And a board drawn anew starts from it.
       await ui.unmount()
       ui = await $.ui.mount({ ...PANE, surface })
-      expect(await onBoard(ui, /G A M E {3}O V E R/)).toBeDefined()
+      expect(await onBoard(ui, /1UP 00050/)).toBeDefined()
       await leave(ui)
     }
+  })
+
+  test('a session drawn on the terminal and the desktop plays one game on each', async $ => {
+    const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await terminal.press({ key: 'game:snake' })
+    await terminal.key({ key: 'down', in: BOARD })
+    await terminal.advance(450)
+
+    // The desktop draws Snake too: a new game of its own, not the terminal's.
+    const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await onBoard(desktop, /P L A Y E R {3}1/)).toBeDefined()
+    await desktop.key({ key: 'right', in: BOARD })
+    await terminal.advance(300)
+    await desktop.redraw(PANE.props)
+    await terminal.redraw(PANE.props)
+    expect(await onBoard(desktop, /P PAUSE/)).toBeDefined()
+    expect(await onBoard(terminal, /P PAUSE/)).toBeDefined()
+
+    await desktop.unmount()
+    await leave(terminal)
   })
 
   test('a game left for the menu is over: Snake again starts a new one', async $ => {
