@@ -165,7 +165,8 @@ describe('turns', () => {
     expect(after.monsters).toEqual(run.monsters)
   })
 
-  test('the monsters do what they announced: the same run and key, the same turn', () => {
+  // 20 runs of 60 turns, each played twice: about 3 s here, twice that on a CI runner.
+  test('the monsters do what they announced: the same run and key, the same turn', { timeoutMs: 30_000 }, () => {
     for (let seed = 1; seed <= 20; seed++) {
       let run = newRun(seed)
       const keys: Dir[] = ['up', 'right', 'down', 'left']
@@ -610,7 +611,8 @@ describe('a whole depth', () => {
     expect(after.messages).toContain('LEAK HOLDS THE STAIRS')
   })
 
-  test('random play never breaks a run', () => {
+  // Whole depths played at random: about 1 s here, more on a CI runner.
+  test('random play never breaks a run', { timeoutMs: 20_000 }, () => {
     const keys: Action[] = ['up', 'down', 'left', 'right', 'use']
     for (let seed = 1; seed <= 6; seed++) {
       let run = newRun(seed)
