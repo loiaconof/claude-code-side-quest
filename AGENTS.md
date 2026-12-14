@@ -22,12 +22,13 @@ A Claude Code mod that hosts arcade games in a pane beside the chat, playable wh
 - Every value kept in `$.state` is declared in `types/index.d.ts`. Bump an atom's `shape` tag when its value changes meaning.
 - Give every `Button` a stable `key`. Tests find and press buttons by key and run on both `terminal` and `desktop`.
 - A game that needs its own clock and keys draws its board in a `Client` surface module (like `hooks/games/snake/board.tsx`), with the rules as pure functions in a file of their own (`hooks/games/snake/rules.ts`). The board reaches the hooks module only by `surface.post`, heard as `ui.message`.
+- A turn-based game draws in the hooks module, with no `Client`: its rules pure in a file of their own (`hooks/games/stack-dive/rules.ts`), each key one `update` of its atom. On the terminal its keys come through the `ui.key` hook; elsewhere they are Buttons with hotkeys, never both.
 - On the terminal a `Client` in a docked pane hears keys only after a click on it. So the pane passes the game's keys on: a `ui.key` hook that names its keys keeps them in an atom, and the board takes them from its props (`hooks/games/snake/keys.ts`).
 - Only the terminal and desktop draw a `Client`; other surfaces get a short note instead.
 - The look is a vector arcade cabinet's. `hooks/cabinet.ts` lays it out in tiers (S, M, L, XL by the pane's rows) as rows of colored segments, each as wide as the cabinet, drawn by `hooks/rows.tsx` and centered in a bigger pane; below 18×8 the pane shows `tooSmallRows` instead; `hooks/arcade.ts` holds the palette, spaced capitals and five-digit scores. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`; never rely on theme colors or `dimColor`, which can be dark on dark. Color a `Button` through a `Text` child. A blinking text swaps its color, never its words.
 
 ## Status
 
-- Games: Snake. Two empty slots left.
+- Games: Snake, Stack Dive. One empty slot left.
 - Public on GitHub as `loiaconof/claude-code-side-quest`, MIT licensed. Releases come from release-please's pull requests.
 - What 1.0.0 still needs is in the `v1.0.0` milestone.

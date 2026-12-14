@@ -21,6 +21,8 @@ export type Seg = {
   readonly text: string
   readonly color: string
   readonly bold?: boolean
+  /** The color behind the text, where it is not the screen's: a half-block pixel's lower half. */
+  readonly background?: string
   /** The key of the Button these columns are, when they are one. */
   readonly button?: string
   /** Columns a plain Button draws itself, its hotkey and a colon ("1: "): the pane draws no Text there. */
@@ -317,6 +319,8 @@ export type DeckKey = {
   readonly kind: 'stick' | 'live' | 'off' | 'esc'
   /** The Button the key is, if it is one. */
   readonly button?: string
+  /** A Button for each character of `key` instead (a joystick of arrows), if any. */
+  readonly buttons?: readonly string[]
 }
 
 const keyColor = (one: DeckKey) =>
@@ -325,10 +329,14 @@ const keyColor = (one: DeckKey) =>
 const labelColor = (one: DeckKey, tier: Tier) =>
   one.kind === 'live' || (one.kind === 'stick' && tier === 'M') ? ARCADE.line : ARCADE.dim
 
-const keySeg = (one: DeckKey): Seg => {
+const keySeg = (one: DeckKey): Seg[] => {
   const drawn = seg(one.key, keyColor(one), one.kind === 'live')
+  const { buttons } = one
+  if (buttons && buttons.length === one.key.length) {
+    return [...one.key].map((char, index) => ({ ...drawn, text: char, button: buttons[index]! }))
+  }
 
-  return one.button ? { ...drawn, button: one.button } : drawn
+  return [one.button ? { ...drawn, button: one.button } : drawn]
 }
 
 /** Fill from the left and the right of `row` to center it in `columns`, keys right of center as the deck has them. */
@@ -390,12 +398,12 @@ function deckLine(cabinet: Cabinet, keys: readonly DeckKey[]): Row {
     const first = group[0]!
     const button = group.every(one => one.button === first.button) ? first.button : undefined
     const row: Seg[] = []
-    group.forEach((one, index) => row.push(...(index > 0 ? [seg(' ', ARCADE.line)] : []), keySeg(one)))
+    group.forEach((one, index) => row.push(...(index > 0 ? [seg(' ', ARCADE.line)] : []), ...keySeg(one)))
     row.push(seg(' ', ARCADE.line), seg(first.label, labelColor(first, tier)))
 
     return button ? row.map(one => ({ ...one, button })) : row
   })
-  const keysOnly = shown.map(one => [keySeg(one)])
+  const keysOnly = shown.map(one => keySeg(one))
 
   for (const blocks of [withLabels, keysOnly]) {
     const sizes = blocks.map(rowWidth)
@@ -433,7 +441,7 @@ function deckColumns(cabinet: Cabinet, keys: readonly DeckKey[]): Row[] {
     const gaps = deckGaps(inner, attempt.keys, sizes)
     if (!gaps) continue
 
-    const keyBlocks = attempt.keys.map((one, index) => inColumn([keySeg(one)], sizes[index]!))
+    const keyBlocks = attempt.keys.map((one, index) => inColumn(keySeg(one), sizes[index]!))
     const labelBlocks = attempt.keys.map((one, index) =>
       attempt.labels
         ? inColumn([seg(one.label, labelColor(one, tier))], sizes[index]!)
@@ -447,10 +455,9 @@ function deckColumns(cabinet: Cabinet, keys: readonly DeckKey[]): Row[] {
     const stickAt = attempt.keys.findIndex(one => one.kind === 'stick')
     if (stickAt < 0) return [walled(width), keysRow, labelsRow]
     const ballBlocks = keyBlocks.map((block, index) => (index === stickAt ? block : inColumn([], sizes[index]!)))
+    const stick = attempt.keys[stickAt]!
     const stickBlocks = keyBlocks.map((block, index) =>
-      index === stickAt
-        ? block.map(one => (one.text.trim() ? { ...one, text: center('│', one.text.length) } : one))
-        : block,
+      index === stickAt ? inColumn([seg(center('│', stick.key.length), keyColor(stick))], sizes[index]!) : block,
     )
 
     return [laid(width, ballBlocks, gaps), laid(width, stickBlocks, gaps), labelsRow]
@@ -508,20 +515,26 @@ export function deckRows(
   const bottom = edge(width, '└', '─', '┘')
 
   if (tier === 'S') {
-    const menu = keys.find(one => one.button)
+    // The keys that are Buttons, the last (MENU) with its label; where they
+    // do not all fit, MENU alone.
+    const live = keys.filter(one => one.button || one.buttons)
+    const menu = live[live.length - 1]
     if (!menu) return [bottom]
-    const button: Row = [keySeg(menu), seg(` ${menu.label}`, ARCADE.ink, true)].map(one => ({
+    const labelled: Row = [...keySeg(menu), seg(` ${menu.label}`, ARCADE.ink, true)].map(one => ({
       ...one,
-      button: menu.button,
+      button: one.button ?? menu.button,
     }))
+    const all = live.map(one => padded(one === menu ? labelled : keySeg(one)))
     const ends = { lead: 1, tail: 1 }
 
     return [
       firstFit(
         bottom,
-        spread(width, ['└', '┘'], '─', [padded(button), padded([versionSeg(version)])], ends),
-        spread(width, ['└', '┘'], '─', [padded(button)], ends),
-        spread(width, ['└', '┘'], '─', [bare(button)], { lead: 0, tail: 0 }),
+        spread(width, ['└', '┘'], '─', [...all, padded([versionSeg(version)])], ends),
+        ...(live.length > 1 ? [spread(width, ['└', '┘'], '─', all, ends)] : []),
+        spread(width, ['└', '┘'], '─', [padded(labelled), padded([versionSeg(version)])], ends),
+        spread(width, ['└', '┘'], '─', [padded(labelled)], ends),
+        spread(width, ['└', '┘'], '─', [bare(labelled)], { lead: 0, tail: 0 }),
       ),
     ]
   }

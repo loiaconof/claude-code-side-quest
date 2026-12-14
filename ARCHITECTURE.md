@@ -20,6 +20,13 @@ hooks/games/snake/rules.ts        Snake's rules, as pure functions
 hooks/games/snake/board.tsx       Snake's board, a Client surface module
 hooks/games/snake/keys.ts         the keys the pane passes on to the board
 hooks/games/snake/keep.ts         how the hooks module keeps the game for a board drawn anew
+hooks/games/stack-dive/content.ts  Stack Dive's monsters, items, traps and depths, as tables
+hooks/games/stack-dive/level.ts    the seeded random numbers and the making of a depth
+hooks/games/stack-dive/rules.ts    a run's rules, as pure functions: a turn, the monsters' plans, sight
+hooks/games/stack-dive/screen.ts   the run in the cabinet: borders, end screens, deck keys and Buttons
+hooks/games/stack-dive/cells.ts    the terminal's picture: a tile 3 by 2 cells; the map in half blocks
+hooks/games/stack-dive/glyphs.ts   the terminal's characters: a symbol for each drawing, walls as lines
+hooks/games/stack-dive/svg.ts      the picture elsewhere: line drawings as an Svg
 types/index.d.ts                  the state contract: every value kept in $.state
 tests/                            claude plugin test: rules, screens, boards, report
 ```
@@ -29,17 +36,19 @@ tests/                            claude plugin test: rules, screens, boards, re
 1. **`session.start`**: `register.tsx` registers `/side-quest`. The command is `immediate`, so it runs even while Claude is working.
 2. **`command.run`**: `/side-quest` opens the pane with `$.ui.open`, asking for the cabinet's dark ground (`ARCADE.screen`). `/side-quest report` prints the versions, the system and the pane's last size instead.
 3. **`ui.render` on `Pane`**: draws the cabinet around the screen the `screen` atom names. An empty value is the menu; any other value is a game's id.
-4. **`ui.key` on the pane** (terminal only): passes Snake's keys on to its board, and takes `M` back to the menu (see below).
+4. **`ui.key` on the pane** (terminal only): passes Snake's keys on to its board, plays Stack Dive's keys, and takes `M` back to the menu (see below).
 
 ## State
 
-Three atoms, all declared in `types/index.d.ts`:
+Five atoms, all declared in `types/index.d.ts`:
 
 | Atom | Holds | `shape` tag |
 | --- | --- | --- |
 | `side-quest.screen` | the screen on show: `''` for the menu, else a game's id | `screen-1` |
 | `side-quest.snakeBest` | the best Snake score of the session (food eaten) | `snake-best-1` |
 | `side-quest.snakeKeys` | the newest keys the pane heard for the Snake board, numbered | `snake-keys-1` |
+| `side-quest.diveRun` | the Stack Dive run of the session, or null before the first | `dive-run-2` |
+| `side-quest.diveBest` | the best Stack Dive score of the session | `dive-best-1` |
 
 `$.state` outlives a reload of the module, while the module's own variables start over. When the meaning of a value changes, bump its `shape` tag: a value an older version stored is then dropped instead of misread.
 
@@ -64,6 +73,14 @@ The rules (`rules.ts`) are pure functions, `newGame`, `steer`, `step` and friend
 
 Only the terminal and the desktop app draw a `Client`. On other surfaces the Snake screen shows a short note.
 
+### Turn-based games: drawn by the hooks module
+
+A game where nothing moves until the player does (Stack Dive) needs no clock and no `Client`: `register.tsx` draws it in the cabinet like the menu, on every surface, from one atom, `diveRun`. A key is one turn: `update($, diveRun, run => turn(run, action))`, so keys pressed fast are played in order, and the drawing follows the atom. The keys reach it two ways. On the terminal the `ui.key` hook hears them (arrows, WASD, `E`, `L`, `N`), and only while the game's screen is drawn, not the too-small one; elsewhere, where `ui.key` is not raised, they are the Buttons under the screen, with hotkeys (WASD for the arrows). Each surface has one way, so no key plays twice. `N` starts a new run only once a run is over.
+
+The rules (`rules.ts`) are pure. A run carries its own random state (a 32-bit seed, `Rng` in `level.ts`), so the same run and the same key always give the same turn, and the scroll of time can step back to the snapshot kept in the run. A turn: the hero acts, then each monster does what it announced, then each announces its next turn; the announcement is stored on the monster and done as stored, and `marks` turns it into what the screen shows: an arrow where it goes, a red mark with the damage where it hits. Random choices are rolled a turn ahead for the same reason. `makeDepth` builds a depth as a 3 by 3 grid of rooms joined by a random spanning tree and a loop or two; the treasure room is a leaf of that tree, so its one door is the locked one, and the boss's room is the farthest from the entrance that no other room is reached through, as DEADLOCK seals its room and beating it ends the run. The tests hold those properties over many seeds.
+
+The picture differs by surface. Where the pane draws `Svg` (desktop, VS Code, mobile), `svg.ts` draws the view as neon line drawings, sized to the screen's cells, between two walls of `│`. The terminal draws a tile as 4 by 2 cells, about square (`cells.ts`, `TILE_W` and `TILE_H`). A cell holds one character of the font and no drawing of ours, so each drawing becomes the symbol most like it, in its color (`glyphs.ts`), in the tile's top left cell. Three things take three cells across and two down: you, `☻` over a cape (`◢▀◣`); a monster, its symbol between two marks of its own (`╲ж╱`) over a bar of its HP (`▰▰▱`, a notch a third of it); and a thing on the ground, its symbol over its name in three letters (`FRK`). The cells to its right and below carry the lines to the next tile, so walls are unbroken box-drawing lines, as the desktop's neon lines, corridors are dashed, and a door is a gap between two posts. A hit fills its tile red, the damage in the top right cell, clear of the one hit. Every symbol is one column wide. The map (L) packs two tiles in a cell, as `▀`, the upper tile the text color and the lower one the background.
+
 ## The look
 
 The pane is a vector arcade cabinet drawn in box characters: a marquee on top, the screen, then the control deck, the coin door and the base. `hooks/cabinet.ts` lays it out as pure functions that return rows, each row a list of colored segments exactly as wide as the cabinet; `hooks/rows.tsx` draws a row as `Text`, and `register.tsx` draws the segments flagged as a button inside a `Button`.
@@ -74,13 +91,15 @@ The pane is a vector arcade cabinet drawn in box characters: a marquee on top, t
 - **Narrow panes**: every row gives way by steps, longest text first: the scores drop the name, then their labels; the deck drops its labels, then the stick and `[ESC]`; a menu row drops the label of its score.
 - **Too small**: the smallest cabinet is 18 columns by 8 rows (`MIN_COLUMNS`, `MIN_ROWS`). Below either, on the terminal and desktop, the pane shows a screen that says so instead (`tooSmallRows`): the size it needs, its size now with the missing side in red, and what to do. It shortens by steps like the rest: in tier S's frame from 5 rows, the lines alone from 2 to 4, one line on one. Its title blinks as the prompts do: on the Snake screen the board draws it, on its own clock, so the game stays, paused, until the pane grows back; elsewhere the pane draws it, and a `$.clock` timer redraws the pane while it shows. A minimized pane on the desktop (`widget`) is small on purpose and keeps its cabinet, and other surfaces may not count the pane in cells, so there the cabinet is drawn whatever the size says.
 
-`hooks/arcade.ts` holds the palette and the text helpers: `marquee` for spaced capitals, `center`, and `scoreText` for five-digit scores. The pane's ground is forced dark, so every `Text` sets its own color from `ARCADE`. Theme colors and `dimColor` could be dark too, and vanish. The cabinet is drawn in characters inside a `mono` Box, and solid pixels are spaces with a background color: no half blocks or emoji, which a desktop font may lack.
+`hooks/arcade.ts` holds the palette and the text helpers: `marquee` for spaced capitals, `center`, and `scoreText` for five-digit scores. The pane's ground is forced dark, so every `Text` sets its own color from `ARCADE`. Theme colors and `dimColor` could be dark too, and vanish. The cabinet is drawn in characters inside a `mono` Box, and solid pixels are spaces with a background color: no emoji, and half blocks only in the terminal (Stack Dive's map), as a desktop font may lack them.
 
 ## Tests
 
 `claude plugin test .` runs `tests/*.test.ts(x)` in an environment like the one the hooks run in:
 
 - `snake.test.tsx`: the rules, the keys the pane passes on, then the board through `$.ui.mount` on `terminal` and `desktop`. Keys and the frame clock are driven with the mounted drawing's `key` and `advance`. The test kit does not raise `ui.key`, so the pane's own path is checked in a live terminal session.
+- `stack-dive-rules.test.ts`: Stack Dive's rules one by one (combat, every monster and boss, healing, slots, items, traps, levels), the monsters doing what they announced, and the making of a depth over many seeds.
+- `stack-dive.test.tsx`: Stack Dive in the pane on `terminal` and `desktop`: picking it, a turn by its Buttons, the map, the menu keeping the run, the hotkeys, and every row as wide as the cabinet in narrow and short panes.
 - `menu.test.tsx`: the menu at every tier, a game's placeholder screen, the MENU key, and `/side-quest` opening the pane.
 - `report.test.tsx`: `/side-quest report` and the version in the menu.
 - `cabinet.test.ts`: the tiers and their boundaries, the rows at 40 columns as designed, every row as wide as the cabinet at every width and tier, and the too-small screen at the sizes designed and filling every small pane exactly.

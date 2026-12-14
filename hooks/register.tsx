@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, Timer } from 'claude-code'
 
-import type { Screen, SnakeBest, SnakeKeys } from '../types'
+import type { DiveBest, DiveRun, Screen, SnakeBest, SnakeKeys } from '../types'
 import { ARCADE, BLINK_MS, scoreText } from './arcade'
 import {
   cabinetFor,
@@ -26,6 +26,21 @@ import type { Keep } from './games/snake/keep'
 import { BOARD_KEYS, heard } from './games/snake/keys'
 import { points } from './games/snake/rules'
 import type { SnakeGame } from './games/snake/rules'
+import { mapRows, playRows } from './games/stack-dive/cells'
+import { isRun, newRun, toggleMap, turn } from './games/stack-dive/rules'
+import type { Action, Run } from './games/stack-dive/rules'
+import {
+  BUTTON_ACTION,
+  BUTTON_HOTKEY,
+  DIVE_BUTTONS,
+  DIVE_KEYS,
+  diveBottom,
+  diveKeys,
+  diveTop,
+  endScreen,
+  isDiveButton,
+} from './games/stack-dive/screen'
+import { mapSvg, playSvg } from './games/stack-dive/svg'
 import { drawRow } from './rows'
 import { VERSION } from './version'
 
@@ -33,6 +48,7 @@ const PANE = 'side-quest'
 const TITLE = 'Side Quest'
 const MENU: Screen = ''
 const SNAKE: Screen = 'snake'
+const DIVE: Screen = 'stack-dive'
 /** The key of the Snake board's `Client`. */
 const SNAKE_BOARD = 'snake:board'
 /** The key of the MENU Button, which goes back to the menu. */
@@ -49,6 +65,8 @@ let lastPane: PaneSeen | undefined
  * hook no `$` call. Starts over at a reload, until the next drawing.
  */
 let drawnScreen: Screen | undefined
+/** Whether the last drawing showed Stack Dive's screen itself, not the too-small one: only then do its keys play. */
+let isDiveShown = false
 /**
  * The Snake game kept for each surface (`terminal`, `desktop`), handed to a
  * board drawn anew: when the pane moves (beside the chat, under it,
@@ -87,6 +105,33 @@ const snakeBest = atom({ plugin: 'side-quest', key: 'snakeBest' } as const, 0 as
 const snakeKeys = atom({ plugin: 'side-quest', key: 'snakeKeys' } as const, [] as SnakeKeys, {
   shape: 'snake-keys-1',
 })
+
+// The Stack Dive run of this session and its best score. A run is turn-based,
+// so the pane draws it from this atom alone: every key is one turn, worked out
+// by the pure rules (games/stack-dive/rules.ts) inside `update`, so keys
+// pressed fast are played in order.
+const diveRun = atom({ plugin: 'side-quest', key: 'diveRun' } as const, null as DiveRun, {
+  shape: 'dive-run-2',
+})
+
+const diveBest = atom({ plugin: 'side-quest', key: 'diveBest' } as const, 0 as DiveBest, {
+  shape: 'dive-best-1',
+})
+
+/** A seed for a new run. */
+const freshSeed = () => Math.floor(Math.random() * 0x100000000)
+
+/** One Stack Dive key: a turn, the map, or a new run; the best score kept. */
+async function playDive($: EngineInterface, what: Action | 'map' | 'new') {
+  const run: Run | null = await update($, diveRun, current => {
+    // N starts a new run once this one is over, never in the middle of one.
+    if (what === 'new') return isRun(current) && current.status === 'playing' ? current : newRun(freshSeed())
+    if (!isRun(current)) return newRun(freshSeed())
+    if (what === 'map') return toggleMap(current)
+    return turn(current, what)
+  })
+  if (run && run.score > 0) await update($, diveBest, best => Math.max(best, run.score))
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -164,9 +209,13 @@ export const register: Register = on => {
   // Only the keys named wait for this hook. The key is taken at once and
   // stored after: a hook that waited past 50 ms would let the key go on too,
   // and a board holding the focus would then play it twice.
+  //
+  // Stack Dive is drawn here, not by a Client: on the terminal its keys come
+  // through here too, each one turn (DIVE_KEYS); elsewhere its Buttons keep
+  // hotkeys.
   on(
     'ui.key',
-    { component: 'Pane', requestId: PANE, key: [...BOARD_KEYS, 'm'] },
+    { component: 'Pane', requestId: PANE, key: [...new Set([...BOARD_KEYS, ...Object.keys(DIVE_KEYS), 'm'])] },
     ($, e, next) => {
       if (e.ctrl || e.meta) return next(e)
 
@@ -177,7 +226,14 @@ export const register: Register = on => {
 
         return {}
       }
-      if (drawnScreen !== SNAKE) return next(e)
+      if (drawnScreen === DIVE) {
+        const what = DIVE_KEYS[e.key]
+        if (!what || !isDiveShown) return next(e)
+        void playDive($, what).catch(() => undefined)
+
+        return {}
+      }
+      if (drawnScreen !== SNAKE || !BOARD_KEYS.includes(e.key)) return next(e)
       void update($, snakeKeys, keys => heard(keys, e.key)).catch(() => undefined)
 
       return {}
@@ -192,6 +248,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = elements
     const current = await read($, screen)
     drawnScreen = current
+    isDiveShown = false
     if (current !== SNAKE) keeps.clear()
     const handover = keeps.get(e.surface)?.handover
     const best = await read($, snakeBest)
@@ -216,6 +273,8 @@ export const register: Register = on => {
       return update($, screen, () => MENU)
     }
     const pick = async (id: string) => {
+      // A run waits where it was left; the first is made here.
+      if (id === DIVE) await update($, diveRun, current => (isRun(current) ? current : newRun(freshSeed())))
       await update($, screen, () => id)
       // Hand the keys to the board, so the arrows steer at once. Best effort:
       // where the pane does not hold the keys, a click on the board does it.
@@ -224,34 +283,48 @@ export const register: Register = on => {
       }
     }
 
-    // A row of the cabinet, the runs of a Button drawn as that Button.
-    const draw = (row: Row) => {
-      const start = row.findIndex(one => one.button)
-      if (start < 0) return drawRow(Text, row)
-
-      const key = row[start]!.button!
-      let end = start
-      while (end < row.length && row[end]!.button === key) end++
-      const runs = row.slice(start, end)
+    // A Button of the cabinet, drawn from its runs. On the terminal the pane
+    // hears the game's keys itself, so only the menu's digits are hotkeys there.
+    const button = (key: string, runs: Row) => {
+      const offTerminal = e.surface !== 'terminal'
       const hotkey =
-        runs.find(one => one.hotkey)?.hotkey ?? (key === BACK && e.surface !== 'terminal' ? 'm' : undefined)
-      const onPress = () => (key === BACK ? toMenu() : pick(key.replace(/^game:/, '')))
+        runs.find(one => one.hotkey)?.hotkey ??
+        (!offTerminal ? undefined : key === BACK ? 'm' : isDiveButton(key) ? BUTTON_HOTKEY[key] : undefined)
+      const onPress = () =>
+        key === BACK
+          ? toMenu()
+          : isDiveButton(key)
+            ? playDive($, BUTTON_ACTION[key])
+            : pick(key.replace(/^game:/, ''))
 
       return (
-        <Box flexDirection="row">
-          {drawRow(Text, row.slice(0, start))}
-          <Button key={key} plain hotkey={hotkey} onPress={onPress}>
-            {runs
-              .filter(one => !one.hotkey)
-              .map(one => (
-                <Text color={one.color} bold={one.bold ?? false}>
-                  {one.text}
-                </Text>
-              ))}
-          </Button>
-          {drawRow(Text, row.slice(end))}
-        </Box>
+        <Button key={key} plain hotkey={hotkey} onPress={onPress}>
+          {runs
+            .filter(one => !one.hotkey)
+            .map(one => (
+              <Text color={one.color} bold={one.bold ?? false}>
+                {one.text}
+              </Text>
+            ))}
+        </Button>
       )
+    }
+
+    // A row of the cabinet, the runs of each Button drawn as that Button.
+    const draw = (row: Row) => {
+      if (!row.some(one => one.button)) return drawRow(Text, row)
+
+      const parts: RenderElement[] = []
+      for (let start = 0; start < row.length; ) {
+        const key = row[start]!.button
+        let end = start
+        while (end < row.length && row[end]!.button === key) end++
+        const runs = row.slice(start, end)
+        parts.push(key ? button(key, runs) : drawRow(Text, runs))
+        start = end
+      }
+
+      return <Box flexDirection="row">{parts}</Box>
     }
 
     // The cabinet stops growing at its largest size: in a bigger pane it sits
@@ -301,13 +374,69 @@ export const register: Register = on => {
     }
     stopBlink()
 
+    if (game?.id === DIVE) {
+      isDiveShown = true
+      const run = await read($, diveRun)
+      const diveHigh = await read($, diveBest)
+      // Only the terminal hears the arrow keys; elsewhere WASD are the arrow Buttons' hotkeys.
+      const hints = gameHints(cabinet, e.surface === 'terminal' ? 'ARROWS MOVE' : 'WASD MOVE')
+      if (!isRun(run)) {
+        const words: Row[] = [[seg('(N) NEW RUN', ARCADE.ink, true)]]
+        const keys: DeckKey[] = [{ key: '(N)', label: 'NEW', kind: 'live', button: DIVE_BUTTONS.new }, MENU_KEY, ESC_KEY]
+        return cabinetAround(
+          [screenTop(cabinet, game.title), ...messageScreen(cabinet, words), screenBottom(cabinet)],
+          undefined,
+          keys,
+          hints,
+        )
+      }
+
+      const top = diveTop(cabinet, run, diveHigh)
+      const bottom = diveBottom(cabinet, run)
+      const keys = diveKeys(run, [MENU_KEY, ESC_KEY])
+      if (run.status !== 'playing') return cabinetAround([top, ...endScreen(cabinet, run), bottom], undefined, keys, hints)
+
+      // Where Svg is drawn, our line drawings; the terminal draws pixels of half blocks.
+      if ('Svg' in elements && e.surface !== 'terminal') {
+        const { Svg } = elements
+        const source = run.mapOpen
+          ? mapSvg(run, cabinet.inner, cabinet.screenRows)
+          : playSvg(run, cabinet.inner, cabinet.screenRows)
+        const wall = (
+          <Box flexDirection="column">
+            {Array.from({ length: cabinet.screenRows }, () => (
+              <Text color={ARCADE.line}>│</Text>
+            ))}
+          </Box>
+        )
+        const board = (
+          <Box flexDirection="column">
+            {draw(top)}
+            <Box flexDirection="row">
+              {wall}
+              <Box width={cabinet.inner} height={cabinet.screenRows}>
+                <Svg source={source} alt={run.mapOpen ? 'The map of the depth' : 'The rooms around the hero'} />
+              </Box>
+              {wall}
+            </Box>
+            {draw(bottom)}
+          </Box>
+        )
+        return cabinetAround(undefined, board, keys, hints)
+      }
+
+      const body = run.mapOpen ? mapRows(run, cabinet) : playRows(run, cabinet)
+      return cabinetAround([top, ...body, bottom], undefined, keys, hints)
+    }
+
     if (!game) {
+      const diveHigh = await read($, diveBest)
       const lastHotkey = Math.min(GAMES.length, 9)
       const play = `1-${lastHotkey} PLAY`
       const isS = cabinet.tier === 'S'
       const screenRows = [
         screenTop(cabinet, isS ? 'Side Quest' : 'Select game', VERSION),
-        ...menuScreen(cabinet, GAMES.map((one, index) => menuGame(one, index, best))),
+        ...menuScreen(cabinet, GAMES.map((one, index) => menuGame(one, index, { [SNAKE]: points(best), [DIVE]: diveHigh }))),
         isS
           ? screenBottom(cabinet, hint('ARROWS', play, 'ESC CHAT'), hint(play, 'ESC CHAT'), hint('ESC CHAT'))
           : screenBottom(cabinet),
@@ -364,8 +493,9 @@ function isGame(value: unknown): value is SnakeGame {
 }
 
 /** A game as the menu lists it: its high score where it keeps one, SOON where it is not written yet. */
-function menuGame(game: GameManifest, index: number, best: number): MenuGame {
-  const tag = !game.isReady ? 'SOON' : game.id === SNAKE ? `HI ${scoreText(points(best))}` : 'PLAY'
+function menuGame(game: GameManifest, index: number, bests: Readonly<Record<string, number>>): MenuGame {
+  const best = bests[game.id]
+  const tag = !game.isReady ? 'SOON' : best !== undefined ? `HI ${scoreText(best)}` : 'PLAY'
 
   return {
     id: game.id,

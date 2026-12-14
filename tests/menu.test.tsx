@@ -27,6 +27,7 @@ test('the menu lists the games in the cabinet, at every height', async $ => {
 
       expect(await ui.find({ type: 'Text', text: /INSERT COIN/ })).toBeDefined()
       expect(await ui.find({ key: 'game:snake' })).toBeDefined()
+      expect(await ui.find({ key: 'game:stack-dive' })).toBeDefined()
       expect(await ui.find({ key: 'game:slot-3' })).toBeDefined()
       // The marquee names Side Quest: in the top border in S, above the screen in M and L.
       if (rows < 34) expect(await ui.find({ type: 'Text', text: /S I D E {3}Q U E S T/ })).toBeDefined()
@@ -55,7 +56,7 @@ test('picking a game opens it, Menu goes back', async $ => {
     for (const rows of TIERS) {
       const ui = await $.ui.mount({ ...PANE, props: atRows(rows), surface })
 
-      await ui.press({ key: 'game:slot-2' })
+      await ui.press({ key: 'game:slot-3' })
       expect((await ui.find({ type: 'Text', text: /COMING SOON/ }))?.text).toContain('COMING SOON')
       // In S and M the Button reads "(M) MENU"; in L and XL it is the key, its label below.
       expect((await ui.find({ key: 'back' }))?.text).toBe(rows < 28 ? '(M) MENU' : '(M)')
@@ -70,7 +71,7 @@ test('picking a game opens it, Menu goes back', async $ => {
 test('the MENU key reads "(M) MENU": M is a hotkey off the terminal, a ui.key hook on it', async $ => {
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.press({ key: 'game:slot-2' })
+    await ui.press({ key: 'game:slot-3' })
     const back = await ui.find({ key: 'back' })
 
     expect(back?.props.hotkey).toBe(surface === 'terminal' ? undefined : 'm')
