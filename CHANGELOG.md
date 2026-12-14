@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/loiaconof/claude-code-side-quest/compare/v0.2.1...v0.3.0) (2026-12-14)
+
+
+### Features
+
+* add Stack Dive, a turn-based roguelike down the call stack ([#9](https://github.com/loiaconof/claude-code-side-quest/issues/9)) ([953daa1](https://github.com/loiaconof/claude-code-side-quest/commit/953daa10290bee29393b0074bbe0a3e079fd83db))
+* draw Stack Dive's hero, monsters and items as 3 by 2 figures in the terminal ([953daa1](https://github.com/loiaconof/claude-code-side-quest/commit/953daa10290bee29393b0074bbe0a3e079fd83db))
+
 ## [0.2.1](https://github.com/loiaconof/claude-code-side-quest/compare/v0.2.0...v0.2.1) (2026-12-13)
 
 
