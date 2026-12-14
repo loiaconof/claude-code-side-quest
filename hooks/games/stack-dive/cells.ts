@@ -1,6 +1,6 @@
 // Stack Dive drawn in the terminal, a tile TILE_W by TILE_H cells: each thing
 // the symbol most like its drawing on the desktop (glyphs.ts), in the tile's
-// top left cell; walls and corridors are lines from one tile's corner to the next, as
+// top left cell (you and a monster take three cells across, two down); walls and corridors are lines from one tile's corner to the next, as
 // the desktop's neon lines. The map (L) packs two tiles in a cell instead: an
 // upper half block, `▀`, its text color the upper tile and its background the
 // lower one.
@@ -11,24 +11,34 @@
 import { ARCADE } from '../../arcade'
 import { seg, walled } from '../../cabinet'
 import type { Cabinet, Row, Seg } from '../../cabinet'
-import { ITEMS, SLOTS } from './content'
+import { ITEMS, monsterHp, SLOTS } from './content'
 import { inRoom, tileAt } from './level'
 import { isSeen, marks, sight } from './rules'
-import type { Mark, Run } from './rules'
+import type { Mark, Monster, Run } from './rules'
 import {
   ARROWS,
   CORRIDOR_LINES,
   doorChar,
   EMPTY_SLOT_SIGN,
   FLOOR_SIGN,
+  HERO_FIGURE,
   HERO_SIGN,
+  HP_EMPTY,
+  HP_FULL,
+  HP_NOTCHES,
+  hpNotches,
+  ITEM_NAMES,
   ITEM_SIGNS,
+  MONSTER_FIGURES,
   MONSTER_SIGNS,
   monsterColor,
   RING,
+  STAIRS_NAME,
   STAIRS_SIGN,
+  TRAP_NAMES,
   TRAP_SIGNS,
   WALL_LINES,
+  ZOMBIE_DOWN_FIGURE,
   ZOMBIE_DOWN_SIGN,
 } from './glyphs'
 import type { Sign } from './glyphs'
@@ -139,7 +149,7 @@ function groundBlock(run: Run, x: number, y: number, lit: boolean): Block {
       return block
     }
     case '>':
-      block[0]![0] = cellOf(STAIRS_SIGN, lit ? STAIRS_SIGN.color : ARCADE.dim)
+      drawLabeled(block, STAIRS_SIGN, STAIRS_NAME, lit ? STAIRS_SIGN.color : ARCADE.dim)
       return block
     case '.':
       if (lit) block[0]![0] = cellOf(FLOOR_SIGN)
@@ -175,18 +185,19 @@ export function tileBlock(run: Run, scene: Scene, x: number, y: number): Block {
     block[0]![0] = cell
   }
   const trap = run.traps.find(one => one.x === x && one.y === y && one.shown)
-  if (trap) put(cellOf(TRAP_SIGNS[trap.kind], lit ? undefined : ARCADE.dim))
+  if (trap) drawLabeled(block, TRAP_SIGNS[trap.kind], TRAP_NAMES[trap.kind], lit ? TRAP_SIGNS[trap.kind].color : ARCADE.dim)
   const loot = run.loot.find(one => one.x === x && one.y === y)
-  if (loot) put(cellOf(ITEM_SIGNS[loot.what], lit ? undefined : ARCADE.dim))
+  if (loot) drawLabeled(block, ITEM_SIGNS[loot.what], ITEM_NAMES[loot.what], lit ? ITEM_SIGNS[loot.what].color : ARCADE.dim)
   if (!lit) return block
 
   const monster = run.monsters.find(one => one.x === x && one.y === y)
-  if (monster) put(cellOf(monster.down > 0 ? ZOMBIE_DOWN_SIGN : MONSTER_SIGNS[monster.kind]))
+  if (monster) drawMonster(block, monster, run.depth)
   const isHero = run.hero.x === x && run.hero.y === y
-  if (isHero) put(cellOf(HERO_SIGN))
+  if (isHero) drawHero(block)
 
   // The plans: an arrow where a monster goes, a ring where it lands; the
-  // whole tile red where it hits, the damage in its top right cell.
+  // whole tile red where it hits, the damage in its top right cell, clear of
+  // the one standing there.
   const here = scene.marks.get(at) ?? []
   const isTaken = !!monster || isHero
   for (const mark of here) {
@@ -200,10 +211,50 @@ export function tileBlock(run: Run, scene: Scene, x: number, y: number): Block {
   if (here.some(one => one.kind === 'freeze' && !one.later)) fill(ARCADE.line, ARCADE.screen)
   if (damage > 0) {
     fill(ARCADE.danger, ARCADE.ink)
-    block[0]![1] = { char: damage > 9 ? '+' : String(damage), color: ARCADE.ink, background: ARCADE.danger, bold: true }
+    block[0]![TILE_W - 1] = { char: damage > 9 ? '+' : String(damage), color: ARCADE.ink, background: ARCADE.danger, bold: true }
   }
 
   return block
+}
+
+/**
+ * A thing on the ground in its tile: its symbol in the middle of the top row,
+ * its name in three letters below, both in `color`.
+ */
+function drawLabeled(block: Block, sign: Sign, name: string, color: string) {
+  block[0]![0] = BLANK
+  block[0]![1] = { char: sign.char, color, ...(sign.bold ? { bold: true } : {}) }
+  block[0]![2] = BLANK
+  for (const [column, char] of [...name].entries()) block[1]![column] = { char, color }
+}
+
+/**
+ * A monster in its tile: its figure across the top row, in its color, and the
+ * bar of its HP below, a notch a third of its HP at full. A zombie on the
+ * ground sleeps, its bar empty.
+ */
+function drawMonster(block: Block, monster: Monster, depth: number) {
+  const isDown = monster.down > 0
+  const sign = isDown ? ZOMBIE_DOWN_SIGN : MONSTER_SIGNS[monster.kind]
+  const look = { color: sign.color, ...(sign.bold ? { bold: true } : {}) }
+  const figure = [...(isDown ? ZOMBIE_DOWN_FIGURE : MONSTER_FIGURES[monster.kind])]
+  figure.forEach((char, column) => (block[0]![column] = { char, ...look }))
+  drawBar(block, isDown ? 0 : monster.hp, monsterHp(monster.kind, depth), sign.color)
+}
+
+/** You in your tile: your face over your cape, in white (HERO_FIGURE). */
+function drawHero(block: Block) {
+  HERO_FIGURE.forEach((line, row) =>
+    [...line].forEach((char, column) => (block[row]![column] = char === ' ' ? BLANK : { ...cellOf(HERO_SIGN), char })),
+  )
+}
+
+/** An HP bar across the tile's second row: full notches in `color`, the rest dim. */
+function drawBar(block: Block, hp: number, max: number, color: string) {
+  const full = hpNotches(hp, max)
+  for (let column = 0; column < HP_NOTCHES; column++) {
+    block[1]![column] = column < full ? { char: HP_FULL, color } : { char: HP_EMPTY, color: ARCADE.unlit }
+  }
 }
 
 /** Cells as a row of segments, runs of one look merged. */

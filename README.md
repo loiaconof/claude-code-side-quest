@@ -83,13 +83,14 @@ A turn-based dive down the call stack: three depths, `main()`, `parse()` and `ev
 
 In the desktop app the keys under the screen are buttons; there `W` `A` `S` `D` move, as the arrow keys reach only the terminal's pane.
 
-In the terminal each thing is one character, the symbol most like its drawing on the desktop, in a tile of 4 by 2 cells, about square:
+In the terminal each thing is one character, the symbol most like its drawing on the desktop, in a tile of 4 by 2 cells, about square; you, a monster or a thing on the ground take three cells across and two down:
 
 | Symbols | What they are |
 | --- | --- |
-| `☻` | you |
-| `ж` `≋` `Ø` `ƶ` (`ᶻ` down) `•` | BUG, GLITCH, NULL, ZOMBIE, LEAK's drop |
-| `⍥` `⇄` `⊠` | the bosses: LEAK, RACE, DEADLOCK |
+| `☻` over `◢▀◣` | you, in your cape |
+| `╲ж╱` `▚≋▞` `[Ø]` `⌐ƶ¬` (`ƶᶻᶻ` down) `·•·` | BUG, GLITCH, NULL, ZOMBIE, LEAK's drop |
+| `≈⍥≈` `»⇄«` `⊏⊠⊐` | the bosses: LEAK, RACE, DEADLOCK |
+| `▰▰▱` | under a monster, its HP: each notch a third |
 | `ψ` `Ⅱ` `ϟ` | weapons: FORK, PIPE, KILL -9 |
 | `Ʊ` `⊔` `▥` | armor: FIREWALL, SANDBOX, CONTAINER |
 | `⊙` `⍝` `◫` | accessories: PROFILER, MUTEX, MAP |
@@ -98,6 +99,8 @@ In the terminal each thing is one character, the symbol most like its drawing on
 | `─│┌┐` `·` `┄┆` | walls, floor, corridors |
 | `║` `═` `▟` | doors (red while shut), stairs |
 | `↑↓←→` `◌` | where a monster goes, where it lands |
+
+Under each thing on the ground stands its name in three letters, in its color: `FRK` `PIP` `K-9` (weapons), `FWL` `SBX` `CTR` (armor), `PRF` `MTX` `MAP` (accessories), `KEY`, `PCH`, the scrolls `TIM` `FIR` `ICE` `MPG` `TEL` `SHD` `FEA`, `BIT`; the traps `SEG` `JMP` `LCK`; the stairs `DWN`.
 
 ## Found a bug?
 

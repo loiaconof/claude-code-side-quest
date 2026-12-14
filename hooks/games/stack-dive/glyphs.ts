@@ -1,8 +1,9 @@
-// Stack Dive's characters in the terminal, one character each (cells.ts sets
-// it in a tile of 3 by 2 cells). A terminal cell holds one character of its
-// font, so each of our drawings (svg.ts, the desktop's) becomes the symbol most
-// like it, in the drawing's own color: walls are lines, as the desktop's neon
-// lines; corridors are dashed.
+// Stack Dive's characters in the terminal (cells.ts sets them in a tile of 4
+// by 2 cells). A terminal cell holds one character of its font, so each of our
+// drawings (svg.ts, the desktop's) becomes the symbol most like it, in the
+// drawing's own color: walls are lines, as the desktop's neon lines; corridors
+// are dashed. A monster takes three cells across, a figure around its symbol,
+// with a bar of its HP below.
 //
 // Every symbol is one column wide: none is East Asian wide or an emoji, so
 // rows stay as wide as the cabinet. Some are "ambiguous" (box drawing, arrows,
@@ -18,6 +19,12 @@ const { ink: INK, line: LINE, dim: DIM, title: TITLE, accent: ACCENT, go: GO, da
 
 /** You: the face of the one diving. */
 export const HERO_SIGN: Sign = { char: '☻', color: INK, bold: true }
+/**
+ * You as a tile draws you: your face over a cape, three cells across and two
+ * down, the cape half a row tall: a solid shape nothing else in the game has,
+ * so you are found at once, light enough beside the monsters' lines.
+ */
+export const HERO_FIGURE: readonly [string, string] = [' ☻ ', '◢▀◣']
 
 export const MONSTER_SIGNS: Readonly<Record<MonsterKind, Sign>> = {
   bug: { char: 'ж', color: ACCENT },
@@ -32,6 +39,34 @@ export const MONSTER_SIGNS: Readonly<Record<MonsterKind, Sign>> = {
 
 /** A zombie on the ground. */
 export const ZOMBIE_DOWN_SIGN: Sign = { char: 'ᶻ', color: DIM }
+
+/**
+ * A monster as a tile draws it: its symbol between two marks of its own, so
+ * each has a shape: the bug's feelers, the glitch's noise, the null's empty
+ * box, the zombie's arms out, a drop's splash, the bosses' leak, race and lock.
+ * Three cells, in the monster's color; its HP bar goes below.
+ */
+export const MONSTER_FIGURES: Readonly<Record<MonsterKind, string>> = {
+  bug: '╲ж╱',
+  glitch: '▚≋▞',
+  null: '[Ø]',
+  zombie: '⌐ƶ¬',
+  drop: '·•·',
+  leak: '≈⍥≈',
+  race: '»⇄«',
+  deadlock: '⊏⊠⊐',
+}
+/** A zombie on the ground, asleep till it gets up. */
+export const ZOMBIE_DOWN_FIGURE = 'ƶᶻᶻ'
+
+/** A monster's HP bar: as many notches as its figure is wide, full in its color, empty dim. */
+export const HP_NOTCHES = 3
+export const HP_FULL = '▰'
+export const HP_EMPTY = '▱'
+
+/** The full notches for `hp` of `max`: each a third of `max`, rounded up, so a monster alive shows one at least. */
+export const hpNotches = (hp: number, max: number) =>
+  hp <= 0 ? 0 : Math.min(HP_NOTCHES, Math.ceil((hp / Math.max(1, max)) * HP_NOTCHES))
 
 /** The scrolls share one sign, each in its own color. */
 export const SCROLL_COLOR: Readonly<Partial<Record<ItemId, string>>> = {
@@ -67,6 +102,35 @@ export const ITEM_SIGNS: Readonly<Record<ItemId | 'bits', Sign>> = {
   fear: scroll('fear'),
   bits: { char: '◉', color: TITLE },
 }
+
+/**
+ * What lies on the ground as a tile draws it: its symbol in the middle of the
+ * top row, and below it its name in three letters, in its color, so the
+ * scrolls, one symbol in seven colors, tell apart at a glance.
+ */
+export const ITEM_NAMES: Readonly<Record<ItemId | 'bits', string>> = {
+  fork: 'FRK',
+  pipe: 'PIP',
+  kill9: 'K-9',
+  firewall: 'FWL',
+  sandbox: 'SBX',
+  container: 'CTR',
+  profiler: 'PRF',
+  mutex: 'MTX',
+  map: 'MAP',
+  key: 'KEY',
+  patch: 'PCH',
+  time: 'TIM',
+  fire: 'FIR',
+  ice: 'ICE',
+  mapping: 'MPG',
+  teleport: 'TEL',
+  shield: 'SHD',
+  fear: 'FEA',
+  bits: 'BIT',
+}
+export const TRAP_NAMES: Readonly<Record<TrapKind, string>> = { segfault: 'SEG', jump: 'JMP', lock: 'LCK' }
+export const STAIRS_NAME = 'DWN'
 
 export const TRAP_SIGNS: Readonly<Record<TrapKind, Sign>> = {
   segfault: { char: '×', color: DANGER },

@@ -6,13 +6,22 @@ import {
   doorChar,
   EMPTY_SLOT_SIGN,
   FLOOR_SIGN,
+  HERO_FIGURE,
   HERO_SIGN,
+  HP_EMPTY,
+  HP_FULL,
+  HP_NOTCHES,
+  ITEM_NAMES,
   ITEM_SIGNS,
+  MONSTER_FIGURES,
   MONSTER_SIGNS,
   RING,
+  STAIRS_NAME,
   STAIRS_SIGN,
+  TRAP_NAMES,
   TRAP_SIGNS,
   WALL_LINES,
+  ZOMBIE_DOWN_FIGURE,
   ZOMBIE_DOWN_SIGN,
 } from '../hooks/games/stack-dive/glyphs'
 
@@ -227,11 +236,39 @@ test('in the terminal every sign is a single character', () => {
   for (const char of chars) expect(char.length).toBe(1)
 })
 
+test('in the terminal you are two rows of three single characters', () => {
+  for (const line of HERO_FIGURE) {
+    expect([...line].length).toBe(3)
+    for (const char of line) expect(char.length).toBe(1)
+  }
+})
+
+test('in the terminal a monster is three single characters over its HP bar', () => {
+  for (const figure of [...Object.values(MONSTER_FIGURES), ZOMBIE_DOWN_FIGURE]) {
+    expect([...figure].length).toBe(HP_NOTCHES)
+    for (const char of figure) expect(char.length).toBe(1)
+  }
+  expect(HP_FULL.length).toBe(1)
+  expect(HP_EMPTY.length).toBe(1)
+})
+
+test('in the terminal a thing on the ground is named in three single characters, each name its own', () => {
+  const names = [...Object.values(ITEM_NAMES), ...Object.values(TRAP_NAMES), STAIRS_NAME]
+  for (const name of names) {
+    expect([...name].length).toBe(3)
+    for (const char of name) expect(char.length).toBe(1)
+  }
+  expect(new Set(names).size).toBe(names.length)
+})
+
 test('the terminal draws the run in symbols, with no half-block pixels', async $ => {
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'game:stack-dive' })
 
   expect(await ui.find({ type: 'Text', text: new RegExp(HERO_SIGN.char) })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /▀/ })).toBeUndefined()
+  // The map packs tiles in half blocks (`▀`); the play view draws one alone: your cape.
+  const halves = await ui.findAll({ type: 'Text', text: /▀/ })
+  expect(halves.length).toBeGreaterThan(0)
+  for (const one of halves) expect(one.text.replace(HERO_FIGURE[1], '')).not.toMatch(/▀/)
   await leave(ui)
 })

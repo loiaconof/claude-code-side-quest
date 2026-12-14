@@ -2,6 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { LEVEL_XP, monsterAttack, monsterHp, MONSTERS } from '../hooks/games/stack-dive/content'
 import type { ItemId, MonsterKind } from '../hooks/games/stack-dive/content'
+import { sceneOf, tileBlock } from '../hooks/games/stack-dive/cells'
 import { doorsOf, inInterior, inRoom, interior, makeDepth, Rng, roomAt, tileAt } from '../hooks/games/stack-dive/level'
 import type { Level, Pos } from '../hooks/games/stack-dive/level'
 import {
@@ -624,5 +625,72 @@ describe('a whole depth', () => {
         if (step % 50 === 0) expect(JSON.parse(JSON.stringify(run))).toEqual(run)
       }
     }
+  })
+})
+
+describe('a monster in the terminal', () => {
+  /** The tile's two rows of characters, the first three cells of each: the monster's. */
+  const drawn = (run: Run, x: number, y: number) =>
+    tileBlock(run, sceneOf(run), x, y).map(row => row.slice(0, 3).map(cell => cell.char).join(''))
+
+  test('a monster is its figure over a bar of its HP, a notch a third of it', () => {
+    expect(drawn(scene({ monsters: [monster('bug', 5, 3)] }), 5, 3)).toEqual(['╲ж╱', '▰▰▰'])
+    expect(drawn(scene({ monsters: [monster('bug', 5, 3, { hp: 1 })] }), 5, 3)).toEqual(['╲ж╱', '▰▱▱'])
+    // DEADLOCK: 10 HP of 28 is two notches, rounded up.
+    expect(drawn(scene({ monsters: [monster('deadlock', 5, 3, { hp: 10 })] }), 5, 3)).toEqual(['⊏⊠⊐', '▰▰▱'])
+  })
+
+  test('a zombie on the ground sleeps, its bar empty', () => {
+    const run = scene({ monsters: [monster('zombie', 5, 3, { down: 2, hp: 0 })] })
+    expect(drawn(run, 5, 3)).toEqual(['ƶᶻᶻ', '▱▱▱'])
+  })
+
+  test('the bar counts the HP a monster has at its depth', () => {
+    // A bug at depth 3 has 3 + 4 HP: 3 of 7 is two notches, rounded up.
+    const run = scene({ depth: 3, monsters: [monster('bug', 5, 3, { hp: 3 })] })
+    expect(drawn(run, 5, 3)).toEqual(['╲ж╱', '▰▰▱'])
+  })
+})
+
+describe('things on the ground in the terminal', () => {
+  const drawn = (run: Run, x: number, y: number) =>
+    tileBlock(run, sceneOf(run), x, y).map(row => row.slice(0, 3).map(cell => cell.char).join(''))
+
+  test('an item is its symbol over its name: scrolls of one symbol tell apart', () => {
+    const run = scene({
+      loot: [
+        { x: 5, y: 3, what: 'fork', amount: 0 },
+        { x: 3, y: 3, what: 'fire', amount: 0 },
+        { x: 4, y: 2, what: 'ice', amount: 0 },
+      ],
+    })
+    expect(drawn(run, 5, 3)).toEqual([' ψ ', 'FRK'])
+    expect(drawn(run, 3, 3)).toEqual([' ▤ ', 'FIR'])
+    expect(drawn(run, 4, 2)).toEqual([' ▤ ', 'ICE'])
+  })
+
+  test('a trap found, and the stairs, are drawn the same way', () => {
+    const level = room(['#########', '#.......#', '#.......#', '#....>..#', '#.......#', '#.......#', '#########'])
+    const run = scene({ level, traps: [{ x: 3, y: 3, kind: 'segfault', shown: true }] })
+    expect(drawn(run, 3, 3)).toEqual([' × ', 'SEG'])
+    expect(drawn(run, 5, 3)).toEqual([' ▟ ', 'DWN'])
+  })
+})
+
+describe('you in the terminal', () => {
+  const drawn = (run: Run) =>
+    tileBlock(run, sceneOf(run), run.hero.x, run.hero.y).map(row => row.slice(0, 3).map(cell => cell.char).join(''))
+
+  test('you are your face over your cape, whatever you carry', () => {
+    expect(drawn(scene())).toEqual([' ☻ ', '◢▀◣'])
+    expect(drawn(scene({ hero: { armor: 'firewall', weapon: 'fork', hp: 4 } }))).toEqual([' ☻ ', '◢▀◣'])
+  })
+
+  test('a hit on you fills your tile red, its damage in the top right cell, clear of you', () => {
+    const run = scene({ monsters: [monster('bug', 5, 3)] })
+    const tile = tileBlock(run, sceneOf(run), run.hero.x, run.hero.y)
+    expect(tile.map(row => row.slice(0, 3).map(cell => cell.char).join(''))).toEqual([' ☻ ', '◢▀◣'])
+    expect(tile[0]![3]!.char).toMatch(/^[1-9+]$/)
+    expect(tile[0]![3]!.background).toBe(tile[1]![1]!.background)
   })
 })
