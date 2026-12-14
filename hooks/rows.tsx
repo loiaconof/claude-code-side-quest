@@ -10,7 +10,7 @@ export function drawRow(Text: ElementConstructor<TextProps>, row: Row) {
   return (
     <Text>
       {row.map(one => (
-        <Text color={one.color} bold={one.bold ?? false}>
+        <Text color={one.color} bold={one.bold ?? false} {...(one.background ? { backgroundColor: one.background } : {})}>
           {one.text}
         </Text>
       ))}

@@ -8,7 +8,7 @@ Arcade games in a pane beside the chat, for the minutes while Claude works. Side
 
 ![Side Quest: Snake played in a pane beside the Claude Code chat](docs/demo.gif)
 
-> Status: Snake is playable; two more slots wait for games.
+> Status: Snake and Stack Dive are playable; one more slot waits for a game.
 
 ## Install
 
@@ -34,7 +34,7 @@ To update: `claude plugin update side-quest`, then `/reload-plugins`.
 
 - Claude Code 2.1.275 or later (developed and tested on 2.1.346).
 - To see the pane **beside** the chat, the terminal needs the fullscreen layout and at least 110 columns. Otherwise the pane opens above the prompt.
-- Snake plays in the terminal and in the desktop app. Other surfaces show the menu only.
+- Snake plays in the terminal and in the desktop app; other surfaces show a note in its place. Stack Dive plays in the terminal, in symbols and lines, and in the desktop app, in line drawings; VS Code and the mobile apps draw it too, with buttons for its keys.
 - The pane needs at least 18 columns and 8 rows. A smaller one says so, and a game in play waits, paused, until it grows back. So does a snake grown too long for a smaller pane.
 
 ## Usage
@@ -59,6 +59,45 @@ The snake starts when you press an arrow key, eats `()` to grow (10 points each)
 | Pause and resume | `P` or `Space` |
 | New game | `N`, or `Enter` after a game ends |
 | Back to the menu | `M` |
+
+### Stack Dive
+
+A turn-based dive down the call stack: three depths, `main()`, `parse()` and `eval()`, each a level of rooms bigger than the screen, with a boss guarding the stairs: LEAK, RACE and, at the bottom, DEADLOCK. Beat DEADLOCK to clear the stack. Nothing moves until you do: every key is one turn, and each monster shows what it will do next, an arrow where it goes and a red mark with the damage where it hits. Step off the mark and the hit misses.
+
+- **Fighting**: walk into a monster to hit it. Damage is fixed: your attack, or its attack less your armor.
+- **Monsters**: a BUG chases you, a GLITCH wanders and jumps, a NULL walks through walls, a ZOMBIE gets up again unless you hit it on the ground.
+- **Growing**: beaten monsters give experience; each level adds HP and heals you. Walking heals too, 1 HP after 3 steps, then 5, 8, 13…, starting over when you are hit.
+- **Five slots, no bag**: weapon, armor, accessory, key and one item. Step on something to take it; what it replaces stays on the floor. Accessories: PROFILER shows the monsters' plans two turns ahead, MUTEX keeps DEADLOCK and some traps off you, MAP shows traps and more of the corridors.
+- **Items**: patches heal 4 HP; scrolls of time (one turn back), fire, ice, mapping, teleport, shield and fear.
+- **Traps** hide in the rooms: SEGFAULT hurts, JUMP throws you somewhere else, LOCK holds you two turns.
+- **Each depth** has a treasure room behind a locked door; its key lies in another room.
+- **Score**: monsters, bits, depths reached, and a bonus for clearing the stack in few turns. A run lasts the session; the menu keeps it while you play something else.
+
+| Action | Keys |
+| --- | --- |
+| Move, or hit what is in the way | arrow keys, or `W` `A` `S` `D` |
+| Use the item | `E` |
+| Map | `L` |
+| New run, once a run is over | `N` |
+| Back to the menu | `M` |
+
+In the desktop app the keys under the screen are buttons; there `W` `A` `S` `D` move, as the arrow keys reach only the terminal's pane.
+
+In the terminal each thing is one character, the symbol most like its drawing on the desktop, in a tile of 4 by 2 cells, about square:
+
+| Symbols | What they are |
+| --- | --- |
+| `☻` | you |
+| `ж` `≋` `Ø` `ƶ` (`ᶻ` down) `•` | BUG, GLITCH, NULL, ZOMBIE, LEAK's drop |
+| `⍥` `⇄` `⊠` | the bosses: LEAK, RACE, DEADLOCK |
+| `ψ` `Ⅱ` `ϟ` | weapons: FORK, PIPE, KILL -9 |
+| `Ʊ` `⊔` `▥` | armor: FIREWALL, SANDBOX, CONTAINER |
+| `⊙` `⍝` `◫` | accessories: PROFILER, MUTEX, MAP |
+| `⚷` `✚` `▤` `◉` | the key, a patch, a scroll (one color each), bits |
+| `×` `⇅` `♯` | traps: SEGFAULT, JUMP, LOCK |
+| `─│┌┐` `·` `┄┆` | walls, floor, corridors |
+| `║` `═` `▟` | doors (red while shut), stairs |
+| `↑↓←→` `◌` | where a monster goes, where it lands |
 
 ## Found a bug?
 

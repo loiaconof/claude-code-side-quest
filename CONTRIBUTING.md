@@ -42,7 +42,7 @@ Tests run on both the `terminal` and `desktop` surfaces. Give every `Button` a s
 4. Have `hooks/register.tsx` draw the game when it is picked.
 5. Keep its rules in pure functions, and test them along with the screen.
 
-A turn-based game can be drawn with `Button`s in the hooks module and works on every surface. A real-time game draws its board in a `Client` module, like Snake's: see ARCHITECTURE.md.
+A turn-based game can be drawn with `Button`s in the hooks module and works on every surface, like Stack Dive's. A real-time game draws its board in a `Client` module, like Snake's: see ARCHITECTURE.md.
 
 **The look.** A game's screen sits inside the cabinet: draw it with `hooks/cabinet.ts` (`cabinetFor`, the screen's borders, `messageScreen`) and `hooks/rows.tsx`, and the colors from `hooks/arcade.ts`. Every row is as wide as the cabinet; `tests/cabinet.test.ts` checks it. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`. Theme colors and `dimColor` can come out dark on dark. A blinking text swaps its color, never its words.
 
