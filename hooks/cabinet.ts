@@ -211,7 +211,8 @@ function firstFit(fallback: Row, ...rows: (Row | undefined)[]): Row {
 
 // The screen's borders.
 
-const screenCorners = (cabinet: Cabinet): readonly [string, string] =>
+/** The corners of the screen's top border: on the cabinet's top in S, under the marquee above it. */
+export const screenCorners = (cabinet: Cabinet): readonly [string, string] =>
   cabinet.tier === 'S' ? ['╒', '╕'] : ['╞', '╡']
 
 /** A name as the cabinet spells it on the screen's border: white spaced capitals. */
@@ -321,6 +322,11 @@ export type DeckKey = {
   readonly button?: string
   /** A Button for each character of `key` instead (a joystick of arrows), if any. */
   readonly buttons?: readonly string[]
+  /**
+   * The Button's hotkey, if it has one: a plain Button draws it itself, with a
+   * colon ("z: "), in place of `key`, which is as wide.
+   */
+  readonly hotkey?: string
 }
 
 const keyColor = (one: DeckKey) =>
@@ -336,8 +342,22 @@ const keySeg = (one: DeckKey): Seg[] => {
     return [...one.key].map((char, index) => ({ ...drawn, text: char, button: buttons[index]! }))
   }
 
+  if (one.button && one.hotkey) return hotkeySeg(one)
+
   return [one.button ? { ...drawn, button: one.button } : drawn]
 }
+
+/**
+ * A key with a hotkey: its plain Button draws the hotkey and a colon itself
+ * ("z: "), then the label, or a space where the deck draws the label apart.
+ */
+const hotkeySeg = (one: DeckKey, label?: Seg): Seg[] => [
+  { text: `${one.hotkey}: `, color: ARCADE.line, hotkey: one.hotkey, button: one.button },
+  { ...(label ?? seg(' ', ARCADE.line)), button: one.button },
+]
+
+/** How many columns a key takes on the deck. */
+const keyWidth = (one: DeckKey) => rowWidth(keySeg(one))
 
 /** Fill from the left and the right of `row` to center it in `columns`, keys right of center as the deck has them. */
 function inColumn(row: Row, columns: number): Row {
@@ -398,8 +418,10 @@ function deckLine(cabinet: Cabinet, keys: readonly DeckKey[]): Row {
     const first = group[0]!
     const button = group.every(one => one.button === first.button) ? first.button : undefined
     const row: Seg[] = []
+    const label = seg(first.label, labelColor(first, tier))
+    if (first.hotkey && first.button) return hotkeySeg(first, label)
     group.forEach((one, index) => row.push(...(index > 0 ? [seg(' ', ARCADE.line)] : []), ...keySeg(one)))
-    row.push(seg(' ', ARCADE.line), seg(first.label, labelColor(first, tier)))
+    row.push(seg(' ', ARCADE.line), label)
 
     return button ? row.map(one => ({ ...one, button })) : row
   })
@@ -436,7 +458,7 @@ function deckColumns(cabinet: Cabinet, keys: readonly DeckKey[]): Row[] {
 
   for (const attempt of attempts) {
     const sizes = attempt.keys.map(one =>
-      attempt.labels ? Math.max(one.key.length, one.label.length) : one.key.length,
+      attempt.labels ? Math.max(keyWidth(one), one.label.length) : keyWidth(one),
     )
     const gaps = deckGaps(inner, attempt.keys, sizes)
     if (!gaps) continue
@@ -524,7 +546,9 @@ export function deckRows(
       ...one,
       button: one.button ?? menu.button,
     }))
-    const all = live.map(one => padded(one === menu ? labelled : keySeg(one)))
+    const all = live.map(one =>
+      padded(one === menu ? labelled : one.hotkey ? hotkeySeg(one, seg(one.label, ARCADE.ink, true)) : keySeg(one)),
+    )
     const ends = { lead: 1, tail: 1 }
 
     return [

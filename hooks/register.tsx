@@ -3,6 +3,8 @@ import type { EngineInterface, Register, RenderElement, Timer } from 'claude-cod
 
 import type { DiveBest, DiveRun, Screen, SnakeBest, SnakeKeys } from '../types'
 import { ARCADE, BLINK_MS, scoreText } from './arcade'
+import { NO_KEYS, burstKeys, drawnWith, editKey, isBurst, isEcho, isPanesBurst, keyName } from './burst'
+import type { Heard, PaneKeys } from './burst'
 import {
   cabinetFor,
   deckRows,
@@ -18,6 +20,9 @@ import {
   tooSmallRows,
 } from './cabinet'
 import type { Cabinet, DeckKey, MenuGame, Row } from './cabinet'
+import { doomCells, doomEnded, doomPhase, doomStatus, hideDoom, pressDoom, showDoom, startDoom } from './games/doom/play'
+import { DOOM_KEYS, TYPED_KEYS, caughtKeys, doomKey, isCatcherMessage } from './games/doom/keys'
+import { doomBottom, doomCabinet, doomTop, layoutFor } from './games/doom/screen'
 import { GAMES } from './games/index'
 import type { GameManifest } from './games/index'
 import type { BoardProps, SnakeMessage } from './games/snake/board'
@@ -49,6 +54,15 @@ const TITLE = 'Side Quest'
 const MENU: Screen = ''
 const SNAKE: Screen = 'snake'
 const DIVE: Screen = 'stack-dive'
+const DOOM: Screen = 'doom'
+/** The key of Freedoom's view, the `Raster` its frames are painted into. */
+const DOOM_VIEW = 'doom:view'
+/** The key of the Button that starts Freedoom again once it stopped. */
+const DOOM_NEW = 'doom:new'
+/** The Z key of Freedoom's deck beside the chat, a Button: its hotkey takes the whole window. */
+const DOOM_SEAT = 'doom:seat'
+/** The `Client` that takes Freedoom's keys in the whole window (games/doom/catcher.tsx). */
+const DOOM_CATCHER = 'doom:keys'
 /** The key of the Snake board's `Client`. */
 const SNAKE_BOARD = 'snake:board'
 /** The key of the MENU Button, which goes back to the menu. */
@@ -67,6 +81,18 @@ let lastPane: PaneSeen | undefined
 let drawnScreen: Screen | undefined
 /** Whether the last drawing showed Stack Dive's screen itself, not the too-small one: only then do its keys play. */
 let isDiveShown = false
+/** Whether the last drawing showed Freedoom's view or its stopped screen: only then do its keys play. */
+let isDoomShown = false
+/** Whether the terminal drew the pane last in the whole window. */
+let isFullSeat = false
+/** Whether Freedoom was last asked for in the whole window: picked from the menu, or Z. */
+let wantsFull = false
+/** The newest key of the catcher's played: its posts repeat the last few. */
+let caughtSeq = 0
+/** Whether the pane held the keys when last drawn on the terminal: a burst of keys at the prompt is then the pane's (burst.ts). */
+let paneKeys: PaneKeys = NO_KEYS
+/** The last key `ui.key` took: an edit of it a moment later is that key, late, played already (burst.ts). */
+let lastHeard: Heard | undefined
 /**
  * The Snake game kept for each surface (`terminal`, `desktop`), handed to a
  * board drawn anew: when the pane moves (beside the chat, under it,
@@ -118,6 +144,102 @@ const diveBest = atom({ plugin: 'side-quest', key: 'diveBest' } as const, 0 as D
   shape: 'dive-best-1',
 })
 
+/** Starts Freedoom; the pane is drawn again as it loads, and once it is ready or failed. */
+const launchDoom = ($: EngineInterface) => startDoom($).catch(() => undefined)
+
+/**
+ * Opens the pane, asking for the keys: it takes them only while the prompt
+ * box is empty. The dark ground is the cabinet's screen; every text in the
+ * pane sets a color of its own for it (see hooks/arcade.ts).
+ */
+const openPane = ($: EngineInterface) =>
+  $.ui.open({
+    id: PANE,
+    title: TITLE,
+    focus: true,
+    backgroundColor: ARCADE.screen,
+    // Each open seats the pane anew: one that takes the keys back asks for the whole window again.
+    ...(wantsFull ? { placement: 'full' as const } : {}),
+  })
+
+/**
+ * Seats the pane in the whole window, or back beside the chat. Only the
+ * person's own ask earns the whole window: the menu's pick, or Z, the bottom
+ * border's hotkey. Escape, a dialog, or a key that leaves for the prompt in a
+ * docked pane seats it back beside the chat.
+ */
+function seatPane($: EngineInterface, isFull: boolean) {
+  wantsFull = isFull
+
+  return openPane($)
+}
+
+/**
+ * Seats Freedoom in the whole window and hands the catcher the keys: the ring
+ * may still be on the Button pressed, which the whole window draws no more,
+ * and a key on a ring with nothing to take it would leave the window.
+ */
+function seatWhole($: EngineInterface) {
+  return seatPane($, true).then(() => {
+    void $.ui.focus({ requestId: PANE, key: DOOM_CATCHER }).catch(() => undefined)
+  })
+}
+
+/** Whether the screen last drawn plays `key`, as `ui.key` names it: the keys `takeKey` takes. */
+function playsKey(key: string): boolean {
+  if (key === 'm') return drawnScreen !== undefined && drawnScreen !== MENU
+  // Z is the deck's hotkey: a Button's press is the person's own ask, which the whole window needs.
+  if (drawnScreen === DOOM) return key !== 'z'
+  if (drawnScreen === DIVE) return isDiveShown && DIVE_KEYS[key] !== undefined
+
+  return drawnScreen === SNAKE && BOARD_KEYS.includes(key)
+}
+
+/**
+ * A key the pane plays on the screen it shows, as `ui.key` names it: true
+ * when it is taken, false to let it go on. Read from the last drawing, it
+ * costs no `$` call, and the work it starts is not awaited: a hook that
+ * waited past 50 ms would let the key go on too, and a board holding the
+ * focus would then play it twice.
+ */
+function takeKey($: EngineInterface, key: string): boolean {
+  if (!playsKey(key)) return false
+  if (key === 'm') {
+    keeps.clear()
+    void update($, screen, () => MENU).catch(() => undefined)
+    // The menu sits beside the chat.
+    if (wantsFull) void seatPane($, false).catch(() => undefined)
+
+    return true
+  }
+  if (drawnScreen === DOOM) {
+    const doom = doomKey(key)
+    if (doom === 'm') {
+      void update($, screen, () => MENU).catch(() => undefined)
+      if (wantsFull) void seatPane($, false).catch(() => undefined)
+      return true
+    }
+    // A capital Z: the whole window asked by ui.key is no press of the person's, and earns nothing.
+    if (doom === 'z') return true
+    if (isDoomShown) {
+      // N starts Freedoom again once it stopped; while it plays, N is Doom's "no".
+      if (doom === 'n' && doomPhase() === 'ended') void launchDoom($)
+      else pressDoom(doom)
+    }
+
+    return true
+  }
+  const what = DIVE_KEYS[key]
+  if (drawnScreen === DIVE && what) {
+    void playDive($, what).catch(() => undefined)
+
+    return true
+  }
+  void update($, snakeKeys, keys => heard(keys, key)).catch(() => undefined)
+
+  return true
+}
+
 /** A seed for a new run. */
 const freshSeed = () => Math.floor(Math.random() * 0x100000000)
 
@@ -151,14 +273,7 @@ export const register: Register = on => {
       return { text: await report($), isTextDisplayOnly: true }
     }
 
-    // The dark ground is the cabinet's screen; every text in the pane sets a
-    // color of its own for it (see hooks/arcade.ts).
-    const opened = await $.ui.open({
-      id: PANE,
-      title: TITLE,
-      focus: true,
-      backgroundColor: ARCADE.screen,
-    })
+    const opened = await openPane($)
     // The pane takes the keys only when the prompt is empty: Ctrl+X Tab
     // moves them either way.
     const text = opened.isPlaced
@@ -170,6 +285,30 @@ export const register: Register = on => {
 
   // What the Snake board posts: back to the menu, its claim on the game kept,
   // or its game, to keep (keep.ts). Each carries the best score it finished.
+  // In the whole window the catcher is the only stop of Freedoom's ring: a
+  // move off it is Tab, which the catcher never hears. It stays, and Tab opens the map.
+  on('ui.focus', { requestId: PANE }, ($, e, next) => {
+    if (!isFullSeat || drawnScreen !== DOOM || e.origin.kind !== 'person' || e.element === DOOM_CATCHER) return next(e)
+    takeKey($, 'tab')
+
+    return {}
+  })
+
+  // Freedoom's keys in the whole window, from its catcher: each played as ui.key would have.
+  on('ui.message', { requestId: PANE, element: DOOM_CATCHER }, ($, e) => {
+    if (isCatcherMessage(e.data)) {
+      const { keys, last } = caughtKeys(e.data.recent, caughtSeq)
+      caughtSeq = last
+      for (const key of keys) {
+        // Z, in the whole window: back beside the chat. Beside it, Z is the deck's hotkey.
+        if (doomKey(key) === 'z') void seatPane($, false).catch(() => undefined)
+        else takeKey($, key)
+      }
+    }
+
+    return {}
+  })
+
   on('ui.message', async ($, e, next) => {
     if (e.requestId !== PANE || e.element !== SNAKE_BOARD) return next(e)
 
@@ -206,52 +345,85 @@ export const register: Register = on => {
   // "(M) MENU", which a Button's hotkey would spell "m: (M) MENU", so on the
   // terminal M comes through here; elsewhere the Button keeps the hotkey.
   //
-  // Only the keys named wait for this hook. The key is taken at once and
-  // stored after: a hook that waited past 50 ms would let the key go on too,
-  // and a board holding the focus would then play it twice.
+  // Only the keys named wait for this hook, and `takeKey` answers at once.
   //
   // Stack Dive is drawn here, not by a Client: on the terminal its keys come
   // through here too, each one turn (DIVE_KEYS); elsewhere its Buttons keep
   // hotkeys.
+  //
+  // Freedoom plays on the terminal alone, and all its keys come through here
+  // (DOOM_KEYS): each press holds a Doom key down for a while (games/doom/keys.ts).
+  // On its screen every typed key stays (TYPED_KEYS): text the pane let go
+  // would take the keys to the prompt, in the middle of a fight.
   on(
     'ui.key',
-    { component: 'Pane', requestId: PANE, key: [...new Set([...BOARD_KEYS, ...Object.keys(DIVE_KEYS), 'm'])] },
+    {
+      component: 'Pane',
+      requestId: PANE,
+      key: [...new Set([...BOARD_KEYS, ...Object.keys(DIVE_KEYS), ...Object.keys(DOOM_KEYS), ...TYPED_KEYS, 'm'])],
+    },
     ($, e, next) => {
-      if (e.ctrl || e.meta) return next(e)
-
-      if (e.key === 'm') {
-        if (drawnScreen === undefined || drawnScreen === MENU) return next(e)
-        keeps.clear()
-        void update($, screen, () => MENU).catch(() => undefined)
-
-        return {}
-      }
-      if (drawnScreen === DIVE) {
-        const what = DIVE_KEYS[e.key]
-        if (!what || !isDiveShown) return next(e)
-        void playDive($, what).catch(() => undefined)
-
-        return {}
-      }
-      if (drawnScreen !== SNAKE || !BOARD_KEYS.includes(e.key)) return next(e)
-      void update($, snakeKeys, keys => heard(keys, e.key)).catch(() => undefined)
+      if (e.ctrl || e.meta || !takeKey($, e.key)) return next(e)
+      lastHeard = { key: keyName(e.key), at: performance.now() }
 
       return {}
     },
   )
 
+  // Keys that leave a game for the prompt box (burst.ts). Keys read at once
+  // skip `ui.key`: letters come here as one edit naming no key, a burst; a
+  // letter read with an arrow as an edit of its own. Both are played as if
+  // heard above. A key whose `ui.key` hook answered after 50 ms (the engine
+  // busy, a level loading) was played there, and goes on all the same: it
+  // comes here a moment after, and is not played twice.
+  // While a game's screen held the keys a moment ago, and the pane is still
+  // up and shown, the edit is the pane's: the prompt box stays as it was, and
+  // the pane asks for the keys back. A pane closed, or behind another's tab,
+  // was not drawn without the keys: the engine's record says so, asked only
+  // then. Only edits of 1 to 12 characters (BURST_MOST) wait for this hook: a
+  // longer one is a paste, and the prompt's.
+  on('prompt.edit', { inputText: /^[\s\S]{1,12}$/ }, async ($, e, next) => {
+    const isGame = drawnScreen !== undefined && drawnScreen !== MENU
+    const now = performance.now()
+    if (!isGame || !isPanesBurst(paneKeys, now)) return next(e)
+    const pane = (await $.ui.panes()).find(one => one.id === PANE)
+    if (!pane?.isShown || !pane.isPlaced) {
+      paneKeys = NO_KEYS
+      return next(e)
+    }
+    if (e.key === undefined) {
+      if (!isBurst(e.inputText)) return next(e)
+      for (const key of burstKeys(e.inputText)) takeKey($, key)
+    } else {
+      const key = editKey(e.key.key)
+      if (e.key.ctrl || e.key.meta || !playsKey(key)) return next(e)
+      // One heard key comes back once at most.
+      const heard = lastHeard
+      lastHeard = undefined
+      if (!isEcho(heard, keyName(e.key.key), now)) takeKey($, key)
+    }
+    void openPane($).catch(() => undefined)
+
+    return { text: e.text, cursor: e.cursor }
+  })
+
   // The pane is an arcade cabinet (see ./cabinet.ts): the marquee above, the
   // screen, and the deck, coin door and base below. The menu's screen is drawn
   // here; Snake's board draws its own, borders included.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    if (e.surface === 'terminal') paneKeys = drawnWith(paneKeys, e.props.isFocused, performance.now())
+    if (e.surface === 'terminal') isFullSeat = e.props.placement === 'full'
     const elements = $.ui.resolve(e)
     const { Box, Text, Button } = elements
     const current = await read($, screen)
+    const best = await read($, snakeBest)
+    // Only now, with nothing more to wait for: a key heard during a wait
+    // above still meets the screen drawn last, not one half drawn.
     drawnScreen = current
     isDiveShown = false
+    isDoomShown = false
     if (current !== SNAKE) keeps.clear()
     const handover = keeps.get(e.surface)?.handover
-    const best = await read($, snakeBest)
     const game = GAMES.find(one => one.id === current)
     const columns = e.props.bodyColumns
     const rows = e.props.scroll.bodyRows
@@ -270,12 +442,16 @@ export const register: Register = on => {
     // Back to the menu: the game left is over, so no board takes it up again.
     const toMenu = () => {
       keeps.clear()
+      // The menu sits beside the chat.
+      if (wantsFull) void seatPane($, false).catch(() => undefined)
       return update($, screen, () => MENU)
     }
     const pick = async (id: string) => {
       // A run waits where it was left; the first is made here.
       if (id === DIVE) await update($, diveRun, current => (isRun(current) ? current : newRun(freshSeed())))
       await update($, screen, () => id)
+      // Freedoom takes the whole window: every cell of it is pixels.
+      if (id === DOOM && e.surface === 'terminal') await seatWhole($).catch(() => undefined)
       // Hand the keys to the board, so the arrows steer at once. Best effort:
       // where the pane does not hold the keys, a click on the board does it.
       if (id === SNAKE) {
@@ -293,7 +469,11 @@ export const register: Register = on => {
       const onPress = () =>
         key === BACK
           ? toMenu()
-          : isDiveButton(key)
+          : key === DOOM_SEAT
+            ? seatWhole($).catch(() => undefined)
+            : key === DOOM_NEW
+            ? launchDoom($)
+            : isDiveButton(key)
             ? playDive($, BUTTON_ACTION[key])
             : pick(key.replace(/^game:/, ''))
 
@@ -370,9 +550,115 @@ export const register: Register = on => {
         $.ui.invalidate('ui.render')
       })
 
+      hideDoom()
       return centered(<Box flexDirection="column">{tooSmallRows(columns, rows, VERSION, isLit).map(draw)}</Box>)
     }
     stopBlink()
+    if (current !== DOOM) hideDoom()
+
+    if (game?.id === DOOM) {
+      // Freedoom paints its frames into a Raster, which only the terminal draws.
+      if (e.surface !== 'terminal' || !('Raster' in elements)) {
+        hideDoom()
+        const words: Row[] = [[seg('FREEDOOM PLAYS', ARCADE.text)], [seg('IN THE TERMINAL', ARCADE.text)]]
+        const screenRows = [
+          screenTop(cabinet, game.title),
+          ...messageScreen(cabinet, words),
+          screenBottom(cabinet, ...(cabinet.tier === 'S' ? [hint('ESC CHAT')] : [])),
+        ]
+        return cabinetAround(screenRows, undefined, PLACEHOLDER_KEYS, gameHints(cabinet))
+      }
+
+      const { Raster } = elements
+      // In the whole window the pane hears no key: the catcher takes them, focused from the start,
+      // drawn as one dark row under the cabinet.
+      const catcher =
+        isFullSeat && 'Client' in elements ? (
+          <elements.Client key={DOOM_CATCHER} module="./games/doom/catcher.tsx" props={null} autoFocus />
+        ) : null
+      // Beside the chat, the cabinet of the other games; in the whole window, borders only around every cell.
+      const isWhole = isFullSeat
+      const doomCab = isWhole ? doomCabinet(columns, catcher ? rows - 1 : rows) : cabinet
+      const layout = layoutFor(doomCab)
+      const phase = doomPhase()
+      const isPaused = !e.props.isFocused
+      isDoomShown = true
+      if (phase === 'off') void launchDoom($)
+      const top = draw(doomTop(doomCab, phase === 'ready' ? doomStatus() : undefined, phase === 'ready' && isPaused))
+      const bottom = draw(doomBottom(doomCab, isWhole))
+      const framed = (body: RenderElement | Row[], keys: DeckKey[]) => {
+        const screenBody = Array.isArray(body) ? body.map(draw) : body
+        if (!isWhole) {
+          const board = (
+            <Box flexDirection="column">
+              {top}
+              {screenBody}
+              {bottom}
+            </Box>
+          )
+          return cabinetAround(undefined, board, keys, doomHints(doomCab))
+        }
+
+        return centered(
+          <Box flexDirection="column">
+            {top}
+            {screenBody}
+            {bottom}
+            {deckRows(doomCab, keys, [], VERSION).map(draw)}
+            {catcher}
+          </Box>,
+        )
+      }
+
+      if (phase !== 'ready' || !layout) {
+        hideDoom()
+        const ended = doomEnded()
+        const words: Row[] =
+          phase === 'ended'
+            ? [
+                [seg(ended?.isQuit ? 'GAME OVER' : 'FREEDOOM STOPPED', ARCADE.danger, true)],
+                ...(ended && !ended.isQuit && ended.reason
+                  ? [[seg(ended.reason.slice(0, Math.max(0, doomCab.inner - 4)), ARCADE.dim)]]
+                  : []),
+                [],
+                [seg('(N) NEW GAME', ARCADE.ink, true)],
+              ]
+            : [[seg('LOADING FREEDOOM', ARCADE.title, true)]]
+        const keys: DeckKey[] =
+          phase === 'ended'
+            ? [{ key: '(N)', label: 'NEW', kind: 'live', button: DOOM_NEW }, MENU_KEY, ESC_KEY]
+            : PLACEHOLDER_KEYS
+        return framed(messageScreen(doomCab, words), keys)
+      }
+
+      const { view, left, right, above, below } = layout
+      showDoom($, { requestId: PANE, key: DOOM_VIEW }, view, !isPaused)
+      const blank = (columns: number) => <Text color={ARCADE.screen}>{' '.repeat(columns)}</Text>
+      const wall = (
+        <Box flexDirection="column">
+          {Array.from({ length: doomCab.screenRows }, () => (
+            <Text color={ARCADE.line}>│</Text>
+          ))}
+        </Box>
+      )
+      const body = (
+        <Box flexDirection="row">
+          {wall}
+          <Box flexDirection="column" width={doomCab.inner} height={doomCab.screenRows}>
+            {Array.from({ length: above }, () => blank(doomCab.inner))}
+            <Box flexDirection="row">
+              {left > 0 ? blank(left) : null}
+              <Raster key={DOOM_VIEW} columns={view.columns} rows={view.rows} cells={doomCells(view)} />
+              {right > 0 ? blank(right) : null}
+            </Box>
+            {Array.from({ length: below }, () => blank(doomCab.inner))}
+          </Box>
+          {wall}
+        </Box>
+      )
+
+      return framed(body, isWhole ? PLACEHOLDER_KEYS : DOOM_DECK)
+    }
 
     if (game?.id === DIVE) {
       isDiveShown = true
@@ -525,6 +811,16 @@ function menuKeys(): DeckKey[] {
 const MENU_KEY: DeckKey = { key: '(M)', label: 'MENU', kind: 'live', button: BACK }
 const ESC_KEY: DeckKey = { key: '[ESC]', label: 'CHAT', kind: 'esc' }
 
+/** Freedoom's deck beside the chat: the joystick, Z for the whole window, Doom's menu, the MENU Button, Esc. */
+const DOOM_DECK: DeckKey[] = [
+  { key: '( )', label: 'MOVE', kind: 'stick' },
+  // Its hotkey asks for the whole window as a press does: one heard by ui.key would not earn it.
+  { key: '(Z)', label: 'FULL', kind: 'live', button: DOOM_SEAT, hotkey: 'z' },
+  { key: '(Q)', label: 'DOOM', kind: 'live' },
+  MENU_KEY,
+  ESC_KEY,
+]
+
 /** Snake's deck: the joystick, pause, a new game, the MENU Button, Esc. */
 const SNAKE_KEYS: DeckKey[] = [
   { key: '( )', label: 'MOVE', kind: 'stick' },
@@ -542,6 +838,13 @@ function menuHints(cabinet: Cabinet, play: string): Row[] {
   if (cabinet.tier === 'M') return [hint('ESC CHAT')]
 
   return [hint('ARROWS', play, 'ESC CHAT'), hint(play, 'ESC CHAT'), hint('ESC CHAT')]
+}
+
+/** Freedoom's base beside the chat: the keys the deck leaves out, longest first. */
+function doomHints(cabinet: Cabinet): Row[] {
+  if (cabinet.tier === 'M') return [hint('ESC CHAT')]
+
+  return [hint('ARROWS MOVE', 'SPACE FIRE', 'ESC CHAT'), hint('SPACE FIRE', 'ESC CHAT'), hint('ESC CHAT')]
 }
 
 /** A game's base: what the keys do, longest first. */

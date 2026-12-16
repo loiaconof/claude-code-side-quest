@@ -8,7 +8,7 @@ Arcade games in a pane beside the chat, for the minutes while Claude works. Side
 
 ![Side Quest: Snake played in a pane beside the Claude Code chat](docs/demo.gif)
 
-> Status: Snake and Stack Dive are playable; one more slot waits for a game.
+> Status: Snake, Stack Dive and Freedoom are playable.
 
 ## Install
 
@@ -34,7 +34,9 @@ To update: `claude plugin update side-quest`, then `/reload-plugins`.
 
 - Claude Code 2.1.275 or later (developed and tested on 2.1.346).
 - To see the pane **beside** the chat, the terminal needs the fullscreen layout and at least 110 columns. Otherwise the pane opens above the prompt.
-- Snake plays in the terminal and in the desktop app; other surfaces show a note in its place. Stack Dive plays in the terminal, in symbols and lines, and in the desktop app, in line drawings; VS Code and the mobile apps draw it too, with buttons for its keys.
+- Snake plays in the terminal and in the desktop app; other surfaces show a note in its place. Stack Dive plays in the terminal, in symbols and lines, and in the desktop app, in line drawings; VS Code and the mobile apps draw it too, with buttons for its keys. Freedoom plays in the terminal only, with no sound; other surfaces show a note in its place.
+- Freedoom needs a Claude Code that runs WebAssembly in a mod and draws a `Raster`; it was made on 2.1.346, and older versions were not tried. Where those are missing, Freedoom cannot start; Snake and Stack Dive do not need them.
+- Installing downloads about 12 MB, 9 of them Freedoom's levels.
 - The pane needs at least 18 columns and 8 rows. A smaller one says so, and a game in play waits, paused, until it grows back. So does a snake grown too long for a smaller pane.
 
 ## Usage
@@ -102,6 +104,41 @@ In the terminal each thing is one character, the symbol most like its drawing on
 
 Under each thing on the ground stands its name in three letters, in its color: `FRK` `PIP` `K-9` (weapons), `FWL` `SBX` `CTR` (armor), `PRF` `MTX` `MAP` (accessories), `KEY`, `PCH`, the scrolls `TIM` `FIR` `ICE` `MPG` `TEL` `SHD` `FEA`, `BIT`; the traps `SEG` `JMP` `LCK`; the stairs `DWN`.
 
+### Freedoom
+
+The Doom engine, playing [Freedoom](https://freedoom.github.io)'s free levels: Phase 1, four episodes of nine maps, 36 in all. It starts on the first map at the third skill, "hurt me plenty"; Q opens the engine's own menu, for a new game at another skill or episode. It plays in the terminal only, four pixels a cell, at up to 35 frames a second. Picked from the menu, it takes the whole window, the chat hidden; beside the chat it sits in the cabinet like the other games. In the whole window of a terminal 200 columns by 50 rows the picture is 240 by 90 pixels, and the engine draws every column for it, none doubled. `Z` puts it beside the chat, and back in the whole window; `Esc` goes back to the prompt. The bigger the window, or the smaller the terminal's font, the finer the picture. There is no sound and no saving: the game lasts the session, and the menu keeps it while you play something else. It pauses on its own when the pane loses the keyboard.
+
+The top border shows the map and your health, armor and ammo, as Doom's status bar would; health turns red at 25 and under.
+
+| Action | Keys |
+| --- | --- |
+| Forward, back | `↑` `↓`, or `W` `S` |
+| Turn | `←` `→` |
+| Strafe | `A` `D` |
+| Fire | `Space` or `F` |
+| Open doors, press switches | `E` |
+| Weapons | `1` to `7` |
+| Map | `Tab` |
+| Doom's menu, and back out of it | `Q` (`Esc` goes back to the prompt) |
+| Choose in Doom's menu | arrows, `Enter`, `Y`, `N` |
+| Pause | `P` |
+| New game, once the engine stopped | `N` |
+| The whole window, or beside the chat | `Z` |
+| Back to the menu | `M` |
+
+The terminal tells a mod when a key is pressed, never when it is let go. So a press holds its key down for a moment, and holding the key, the terminal's own key repeat holds it on: to run, hold the arrow. Turning and moving together, as on a keyboard made for games, cannot be done: the terminal repeats only the last key held. While Freedoom plays in the whole window it takes a little more than half of one CPU core; paused, almost nothing.
+
+In VS Code's terminal on a Mac, two macOS typing aids get in the way of a held key: holding a letter shows a menu of its accents instead of repeating it, and two spaces become a period. The game still gets the keys, but each one takes the keys to the prompt for a moment. To turn both off in VS Code alone, run these and restart VS Code:
+
+```sh
+defaults write com.microsoft.VSCode ApplePressAndHoldEnabled -bool false
+defaults write com.microsoft.VSCode NSAutomaticPeriodSubstitutionEnabled -bool false
+```
+
+`defaults delete com.microsoft.VSCode ApplePressAndHoldEnabled` (and the same for the other) brings them back.
+
+Doom is © id Software, and "Doom" is its trademark; the engine is GPL, the levels are Freedoom's, BSD. Credits and licenses: [hooks/games/doom/CREDITS.md](hooks/games/doom/CREDITS.md).
+
 ## Found a bug?
 
 Run `/side-quest report` in Claude Code. It prints the versions, your system and the pane's size, with no paths or names. Paste it into a [bug report](https://github.com/loiaconof/claude-code-side-quest/issues/new?template=bug_report.yml).
@@ -120,6 +157,8 @@ claude --plugin-dir .
 
 ## License
 
-Side Quest is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 2 of the License or (at your option) any later version.
+Side Quest is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 2 of the License or (at your option) any later version. It is GPL because it ships the Doom engine, which is.
 
 Versions up to 0.3.0 were released under the MIT license, and stay so.
+
+Freedoom's credits and licenses: [hooks/games/doom/CREDITS.md](hooks/games/doom/CREDITS.md).

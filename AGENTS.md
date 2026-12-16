@@ -23,12 +23,14 @@ A Claude Code mod that hosts arcade games in a pane beside the chat, playable wh
 - Give every `Button` a stable `key`. Tests find and press buttons by key and run on both `terminal` and `desktop`.
 - A game that needs its own clock and keys draws its board in a `Client` surface module (like `hooks/games/snake/board.tsx`), with the rules as pure functions in a file of their own (`hooks/games/snake/rules.ts`). The board reaches the hooks module only by `surface.post`, heard as `ui.message`.
 - A turn-based game draws in the hooks module, with no `Client`: its rules pure in a file of their own (`hooks/games/stack-dive/rules.ts`), each key one `update` of its atom. On the terminal its keys come through the `ui.key` hook; elsewhere they are Buttons with hotkeys, never both.
+- A key's meaning on each screen lives in `playsKey` and `takeKey` (`hooks/register.tsx`), which `ui.key`, `prompt.edit` and Freedoom's catcher in the whole window (`hooks/games/doom/catcher.tsx`) all use. Keys the terminal reads at once skip `ui.key`, and a key whose hook answers after 50 ms goes on: both leave the pane for the prompt box, and are taken back while a game held the keys (`hooks/burst.ts`). A new game's terminal keys go in both.
 - On the terminal a `Client` in a docked pane hears keys only after a click on it. So the pane passes the game's keys on: a `ui.key` hook that names its keys keeps them in an atom, and the board takes them from its props (`hooks/games/snake/keys.ts`).
 - Only the terminal and desktop draw a `Client`; other surfaces get a short note instead.
+- Freedoom (`hooks/games/doom/`) runs the Doom engine as WebAssembly and draws in a `Raster`, terminal only. Never edit `engine.wasm`, `freedoom1.wad.z`, `wad.ts` or `tests/fixtures/doom-stand-in.ts` by hand: `tools/doom/build.sh`, `wad.py` and `stand-in.sh` make them. `vendor/` holds other projects' code under their licenses; mark a change to it with `Side Quest` and the date, and list it in `vendor/README.md`.
 - The look is a vector arcade cabinet's. `hooks/cabinet.ts` lays it out in tiers (S, M, L, XL by the pane's rows) as rows of colored segments, each as wide as the cabinet, drawn by `hooks/rows.tsx` and centered in a bigger pane; below 18×8 the pane shows `tooSmallRows` instead; `hooks/arcade.ts` holds the palette, spaced capitals and five-digit scores. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`; never rely on theme colors or `dimColor`, which can be dark on dark. Color a `Button` through a `Text` child. A blinking text swaps its color, never its words.
 
 ## Status
 
-- Games: Snake, Stack Dive. One empty slot left.
-- Public on GitHub as `loiaconof/claude-code-side-quest`, GPL-2.0-or-later (MIT up to 0.3.0). Releases come from release-please's pull requests.
+- Games: Snake, Stack Dive, Freedoom.
+- Public on GitHub as `loiaconof/claude-code-side-quest`, GPL-2.0-or-later (MIT up to 0.3.0), as it ships the Doom engine. Releases come from release-please's pull requests.
 - What 1.0.0 still needs is in the `v1.0.0` milestone.
