@@ -36,7 +36,7 @@ Tests run on both the `terminal` and `desktop` surfaces. Give every `Button` a s
 
 ## Adding a game
 
-1. Make the game's folder, `hooks/games/<game>/`, in place of an empty slot's.
+1. Make the game's folder, `hooks/games/<game>/`.
 2. Give it a `manifest.ts`: its id (the folder's name), title, blurb, and `isReady: true` once it plays.
 3. In `hooks/games/index.ts`, import the manifest and list it in `GAMES`.
 4. Have `hooks/register.tsx` draw the game when it is picked.
@@ -47,6 +47,8 @@ A turn-based game can be drawn with `Button`s in the hooks module and works on e
 **The look.** A game's screen sits inside the cabinet: draw it with `hooks/cabinet.ts` (`cabinetFor`, the screen's borders, `messageScreen`) and `hooks/rows.tsx`, and the colors from `hooks/arcade.ts`. Every row is as wide as the cabinet; `tests/cabinet.test.ts` checks it. The pane's ground is forced dark, so every `Text` sets a `color` from `ARCADE`. Theme colors and `dimColor` can come out dark on dark. A blinking text swaps its color, never its words.
 
 **State.** Every value kept in `$.state` is declared in `types/index.d.ts`. Bump an atom's `shape` tag when its value changes meaning.
+
+**Freedoom's engine.** `hooks/games/doom/engine.wasm` and `freedoom1.wad.z` are built, never edited. To change the engine, change its C sources in `vendor/doomgeneric/` (mark the change with `Side Quest` and the date, and list it in `vendor/README.md`), then run `sh tools/doom/build.sh`, which needs [zig](https://ziglang.org) (`brew install zig`). `python3 tools/doom/wad.py` downloads the Freedoom release, checks it and makes the IWAD again. The tests play a stand-in engine, `tests/fixtures/doom-stand-in.c`, as the test kit reads no files; after changing what the engine exports, change it too and run `sh tools/doom/stand-in.sh`.
 
 ## Pull requests
 
