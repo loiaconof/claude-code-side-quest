@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/loiaconof/claude-code-side-quest/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* add Freedoom, the Doom engine in the terminal ([#13](https://github.com/loiaconof/claude-code-side-quest/issues/13)) ([63f30ab](https://github.com/loiaconof/claude-code-side-quest/commit/63f30ab83f253507ea582ee32ac64a985591277f))
+
 ## [0.3.0](https://github.com/loiaconof/claude-code-side-quest/compare/v0.2.1...v0.3.0) (2026-12-14)
 
 
