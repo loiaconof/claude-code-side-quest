@@ -30,5 +30,5 @@ A Claude Code mod that hosts arcade games in a pane beside the chat, playable wh
 ## Status
 
 - Games: Snake, Stack Dive. One empty slot left.
-- Public on GitHub as `loiaconof/claude-code-side-quest`, MIT licensed. Releases come from release-please's pull requests.
+- Public on GitHub as `loiaconof/claude-code-side-quest`, GPL-2.0-or-later (MIT up to 0.3.0). Releases come from release-please's pull requests.
 - What 1.0.0 still needs is in the `v1.0.0` milestone.

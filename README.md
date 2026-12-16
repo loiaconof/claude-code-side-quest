@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/loiaconof/claude-code-side-quest/actions/workflows/ci.yml/badge.svg)](https://github.com/loiaconof/claude-code-side-quest/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/loiaconof/claude-code-side-quest)](https://github.com/loiaconof/claude-code-side-quest/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
 
 Arcade games in a pane beside the chat, for the minutes while Claude works. Side Quest is a Claude Code mod. Its pane looks like a vector arcade cabinet: neon lines on a dark screen, a marquee, a control deck, five-digit scores. The cabinet grows with the pane: a short one keeps just the screen, a tall one adds the deck, the coin door and a logo. The game pauses on its own when you go back to the prompt.
 
@@ -120,4 +120,6 @@ claude --plugin-dir .
 
 ## License
 
-[MIT](LICENSE)
+Side Quest is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 2 of the License or (at your option) any later version.
+
+Versions up to 0.3.0 were released under the MIT license, and stay so.
