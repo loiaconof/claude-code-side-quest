@@ -8,7 +8,7 @@
   },
   "homepage": "https://github.com/loiaconof/claude-code-side-quest",
   "repository": "https://github.com/loiaconof/claude-code-side-quest",
-  "license": "MIT",
+  "license": "GPL-2.0-or-later",
   "keywords": [
     "games",
     "arcade",
